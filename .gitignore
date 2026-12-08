@@ -1,0 +1,25 @@
+node_modules/
+dist/
+target/
+.idea/
+*.iml
+.DS_Store
+.env
+*.log
+log/
+logs/
+
+# Fubon Neo API certificates, local secrets & Python collector runtime
+*.pfx
+*.p12
+*.cer
+*.key
+collector/.venv/
+collector/__pycache__/
+collector/*.pyc
+collector/logs/
+
+# Private local portfolio dumps/exports (never commit personal holdings)
+portfolio-*.json
+portfolio-*.csv
+*.sql.local

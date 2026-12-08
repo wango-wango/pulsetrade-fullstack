@@ -1,0 +1,14 @@
+server:
+  forward-headers-strategy: framework
+
+logging:
+  level:
+    root: INFO
+    com.pulsetrade: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{requestId:-}] %logger{36} - %msg%n"
+
+management:
+  endpoint:
+    health:
+      show-details: never

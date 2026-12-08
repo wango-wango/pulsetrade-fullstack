@@ -1,0 +1,98 @@
+package com.pulsetrade.web;
+
+import com.pulsetrade.auth.AuthPrincipal;
+import com.pulsetrade.auth.JwtService;
+import com.pulsetrade.model.Models.CreateTradeRequest;
+import com.pulsetrade.model.Models.PortfolioHealthResponse;
+import com.pulsetrade.model.Models.PortfolioInsightsResponse;
+import com.pulsetrade.model.Models.PortfolioSummary;
+import com.pulsetrade.model.Models.TradeRecord;
+import com.pulsetrade.repo.UserRepository;
+import com.pulsetrade.service.PortfolioHealthService;
+import com.pulsetrade.service.PortfolioInsightsService;
+import com.pulsetrade.service.PositionService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Private portfolio &amp; trade endpoints strictly bound to the authenticated account.
+ * Unauthenticated guests always receive HTTP 401 Unauthorized.
+ */
+@RestController
+@RequestMapping("/api/v1")
+public class PortfolioController {
+    private final PositionService positions;
+    private final PortfolioHealthService healthService;
+    private final PortfolioInsightsService insightsService;
+    private final JwtService jwtService;
+    private final UserRepository userRepository;
+
+    public PortfolioController(PositionService positions,
+                               PortfolioHealthService healthService,
+                               PortfolioInsightsService insightsService,
+                               JwtService jwtService,
+                               UserRepository userRepository) {
+        this.positions = positions;
+        this.healthService = healthService;
+        this.insightsService = insightsService;
+        this.jwtService = jwtService;
+        this.userRepository = userRepository;
+    }
+
+    @GetMapping("/trades")
+    public List<TradeRecord> listTrades(HttpServletRequest request) {
+        UUID userId = requireAuthenticatedUserId(request);
+        return positions.listTrades(userId);
+    }
+
+    @PostMapping("/trades")
+    @ResponseStatus(HttpStatus.CREATED)
+    public TradeRecord createTrade(@Valid @RequestBody CreateTradeRequest body, HttpServletRequest request) {
+        UUID userId = requireAuthenticatedUserId(request);
+        return positions.createTrade(userId, body);
+    }
+
+    @DeleteMapping("/trades/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteTrade(@PathVariable long id, HttpServletRequest request) {
+        UUID userId = requireAuthenticatedUserId(request);
+        positions.deleteTrade(userId, id);
+    }
+
+    @GetMapping("/portfolio")
+    public PortfolioSummary portfolio(HttpServletRequest request) {
+        UUID userId = requireAuthenticatedUserId(request);
+        return positions.getPortfolio(userId, true);
+    }
+
+    @GetMapping("/portfolio/health")
+    public PortfolioHealthResponse portfolioHealth(HttpServletRequest request) {
+        UUID userId = requireAuthenticatedUserId(request);
+        return healthService.analyze(userId, true);
+    }
+
+    @GetMapping("/portfolio/insights")
+    public PortfolioInsightsResponse portfolioInsights(HttpServletRequest request) {
+        UUID userId = requireAuthenticatedUserId(request);
+        return insightsService.getInsights(userId, true);
+    }
+
+    private UUID requireAuthenticatedUserId(HttpServletRequest request) {
+        AuthPrincipal principal = jwtService.resolvePrincipal(request.getHeader("Authorization"));
+        if (!principal.isAdmin()) {
+            throw ApiException.unauthorized("請先登入帳號後再檢視或管理個人庫存。");
+        }
+        return userRepository.findOrCreateIdByUsername(principal.username());
+    }
+}

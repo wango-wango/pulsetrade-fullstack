@@ -1,0 +1,4 @@
+# Python Quote Collector (Fubon Neo API Sidecar)
+fubon-neo>=2.0.0
+redis>=5.0.0
+python-dotenv>=1.0.1
