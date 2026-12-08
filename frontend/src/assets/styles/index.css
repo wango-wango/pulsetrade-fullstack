@@ -1,0 +1,128 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Default to Taiwan convention: 紅漲綠跌 */
+:root,
+[data-color-mode="tw"] {
+  --color-up: 240 82 82; /* #f05252 */
+  --color-down: 34 197 94; /* #22c55e */
+}
+
+/* US convention: 綠漲紅跌 */
+[data-color-mode="us"] {
+  --color-up: 38 166 154; /* #26a69a */
+  --color-down: 239 83 80; /* #ef5350 */
+}
+
+/* Indigo Night ("靛夜") dark theme */
+:root,
+[data-theme="dark"] {
+  --bg-app: 12 16 34; /* #0c1022 */
+  --bg-sidebar: 17 22 44; /* #11162c */
+  --bg-card: 22 28 54; /* #161c36 */
+  --bg-elevated: 30 37 69; /* #1e2545 */
+  --border-line: 40 49 88; /* #283158 */
+  --accent: 124 140 248; /* #7c8cf8 */
+  --accent-soft: 99 102 241; /* #6366f1 */
+  --text-primary: 232 238 255; /* #e8eeff */
+  --text-muted: 145 158 194; /* #919ec2 */
+  color-scheme: dark;
+}
+
+/* Crisp Indigo Daylight theme */
+[data-theme="light"] {
+  --bg-app: 243 246 253; /* #f3f6fd */
+  --bg-sidebar: 255 255 255; /* #ffffff */
+  --bg-card: 255 255 255; /* #ffffff */
+  --bg-elevated: 238 242 255; /* #eef2ff */
+  --border-line: 215 223 244; /* #d7dff4 */
+  --accent: 79 70 229; /* #4f46e5 */
+  --accent-soft: 99 102 241; /* #6366f1 */
+  --text-primary: 19 27 54; /* #131b36 */
+  --text-muted: 96 109 145; /* #606d91 */
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg text-ink antialiased;
+  font-family:
+    Inter,
+    "Noto Sans TC",
+    "PingFang TC",
+    "Microsoft JhengHei",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-surface {
+  @apply rounded-2xl border border-line bg-panel shadow-card;
+}
+
+[data-theme="light"] .card-surface {
+  @apply shadow-card-light;
+}
+
+/* 跳動閃爍動畫：依 color-mode 自動切換紅漲綠跌 / 綠漲紅跌 */
+@keyframes flash-up {
+  from {
+    background-color: rgb(var(--color-up) / 0.35);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes flash-down {
+  from {
+    background-color: rgb(var(--color-down) / 0.35);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.flash-up {
+  animation: flash-up 0.7s ease-out;
+}
+.flash-down {
+  animation: flash-down 0.7s ease-out;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--border-line));
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media print {
+  aside,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .card-surface {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+}
