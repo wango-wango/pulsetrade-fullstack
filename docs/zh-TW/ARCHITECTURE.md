@@ -290,3 +290,25 @@ flowchart TD
   3. 透過 `.gitignore` 嚴格排除 `*.pfx`、`.env` 與本機機密檔案，避免憑證外洩。
 - **理由：** 完全解耦作業系統與語言限制（macOS Python/.NET vs Linux Java）；Redis 作為中介層讓後端無需關心行情來源實作細節；5 秒自動降級確保週末、盤後或 Collector 離線時系統零故障。
 - **影響：** 開發者於盤中需在本機啟動一個額外的 Python Sidecar 行程；後續若要部署至雲端，可選擇只跑公開模式（自動降級）或透過安全通道將本機 Sidecar 推流至遠端 Redis。
+
+---
+
+## 附錄：規格驅動開發與 AI 治理管線（Spec-Driven & AI Governance Pipeline）
+
+為確保 Monorepo 跨層級（React 19 / Spring Boot 3 / Python Collector）在高度迭代下仍維持一致的工程品質與零機密外洩，本專案導入分層式 **AI Governance & Verification Pipeline**（同時相容 Antigravity `.agent/`、`.agents/` 與 GitHub `.github/` 規範）：
+
+```mermaid
+flowchart LR
+    Spec["1. 人機共讀規格<br/>docs/specs/*.md"] --> Gate["2. 執行前工項確認<br/>general-rules.md"]
+    Gate --> Rules["3. 按路徑載入架構規範<br/>frontend / backend-collector"]
+    Rules --> Build["4. 自動編譯與測試迴圈<br/>auto-verify-build"]
+    Build --> Verify["5. 規格比對驗收<br/>/verify-spec"]
+    Verify --> Commit["6. 資安掃描與原子提交<br/>/git-commit"]
+```
+
+| 治理層級 | 設定路徑 | 核心職責與 Token 最佳化策略 |
+| :--- | :--- | :--- |
+| **全域開發總則（Always-On）** | `.agent/rules/general-rules.md`<br/>`.github/copilot-instructions.md` | 精簡控制在 60 行內；強制「改碼前先條列工項並等待人工確認」、資安紅線與驗證指令摘要。 |
+| **分層架構規範（Path-Scoped）** | `.agent/rules/frontend-architecture.md`<br/>`.agent/rules/backend-collector-architecture.md`<br/>`.github/instructions/*.instructions.md` | 依檔案路徑（`frontend/src/**/*.{ts,tsx}`、`backend/src/**/*.java`、`collector/**/*.py`）按需載入，寫文件時不消耗 Context Token。 |
+| **技能與自動驗證（Skills）** | `.agents/skills/auto-verify-build/`<br/>`.agents/skills/frontend-architecture/`<br/>`.agents/skills/git-commit-guard/` | 修改後自動執行 Prettier、Vitest、Vite Build、Maven Test、Python `compileall` 與 3 次修復熔斷上限。 |
+| **規格驗收與安全提交（On-Demand）** | `docs/specs/00-template.md`<br/>`.agent/workflows/{verify-spec,git-commit}.md`<br/>`.github/prompts/*.prompt.md` | 平時 0 Token；呼叫 `/verify-spec` 比對 `git diff` 產出三段式驗收報告，呼叫 `/git-commit` 掃描憑證／日誌／個人庫存並產出 Conventional Commits 訊息。 |

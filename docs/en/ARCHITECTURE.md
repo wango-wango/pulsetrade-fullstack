@@ -283,3 +283,25 @@ flowchart TD
 - **Status:** Accepted
 - **Decision:** MVP resolves every request to seeded user `demo` (id fixed UUID). Watchlist endpoints are already scoped by user, so adding Spring Security + JWT (`Authorization: Bearer`) later only changes how the user is resolved.
 - **Consequences:** No login UI in MVP; schema includes `users.password_hash` (nullable) to avoid a later migration.
+
+---
+
+## Appendix: Spec-Driven Development & AI Governance Pipeline
+
+To maintain consistent engineering quality, token efficiency, and zero secret leakage across the full-stack monorepo (React 19 / Spring Boot 3 / Python `fubon-neo` Collector), PulseTrade enforces a layered **AI Governance & Verification Pipeline** compatible with both Antigravity (`.agent/` & `.agents/`) and GitHub Copilot (`.github/`):
+
+```mermaid
+flowchart LR
+    Spec["1. Human-Agent Spec<br/>docs/specs/*.md"] --> Gate["2. Pre-Edit Plan Approval<br/>general-rules.md"]
+    Gate --> Rules["3. Path-Scoped Architecture Rules<br/>frontend / backend-collector"]
+    Rules --> Build["4. Auto Verify & Build Loop<br/>auto-verify-build"]
+    Build --> Verify["5. Diff vs Spec Audit<br/>/verify-spec"]
+    Verify --> Commit["6. Security Guard & Atomic Commit<br/>/git-commit"]
+```
+
+| Governance Layer | Paths | Purpose & Token Budget Strategy |
+| :--- | :--- | :--- |
+| **Always-On General Rules** | `.agent/rules/general-rules.md`<br/>`.github/copilot-instructions.md` | Compact (≤ 60 lines); enforces mandatory pre-edit plan confirmation, security redlines (no hardcoded keys/certs/XSS), and build/test entrypoints. |
+| **Path-Scoped Architecture Rules** | `.agent/rules/frontend-architecture.md`<br/>`.agent/rules/backend-collector-architecture.md`<br/>`.github/instructions/*.instructions.md` | Loaded on demand by glob (`frontend/src/**/*.{ts,tsx}`, `backend/src/**/*.java`, `collector/**/*.py`) so doc tasks pay zero rule-token overhead. |
+| **Auto-Verification Skills** | `.agents/skills/auto-verify-build/`<br/>`.agents/skills/frontend-architecture/`<br/>`.agents/skills/git-commit-guard/` | Enforces post-edit Prettier, Vitest, Vite Build, Maven Test, Python `compileall`, and a 3-attempt circuit breaker. |
+| **Spec Audit & Safe Commit Workflows** | `docs/specs/00-template.md`<br/>`.agent/workflows/{verify-spec,git-commit}.md`<br/>`.github/prompts/*.prompt.md` | Zero idle tokens; `/verify-spec` audits `git diff` against acceptance checkboxes, while `/git-commit` hard-stops on `.env`, `*.pfx`, SDK logs, or personal holdings before drafting Conventional Commits. |
