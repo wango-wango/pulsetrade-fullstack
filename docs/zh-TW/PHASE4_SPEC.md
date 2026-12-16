@@ -64,7 +64,7 @@
 | `TdccSyncJob` | 每週五晚上抓集保資料，寫入 `holder_distribution` |
 | `PositionService` | 交易紀錄、持股、損益計算 |
 | `ReportService` | 組裝資料並呼叫 Gemini API 產生報告，寫入 `daily_reports` |
-| `ReportScheduler` | 台北時間 16:30 之後產生台股報告（資料齊全才產）；台北時間 08:00 產生美股報告 |
+| `ReportScheduler` | 台股報告於 `InstitutionalSyncJob` 法人同步完成後自動觸發，並設台北時間 17:00 補跑排程且檢查當日 `institutional_flows` 與 `market_institutional_summary` 資料完整性（理由：三大法人資料約 16:00 後陸續公布、`InstitutionalSyncJob` 自 16:30 起重試，若於 16:30 固定產報易與同步產生競態條件導致報告缺法人數據）；美股報告於台北時間 08:00 產生 |
 
 ### 4.0 FinMind 額度策略
 
@@ -170,10 +170,12 @@ CREATE TABLE institutional_flows (
 CREATE INDEX idx_inst_date ON institutional_flows (trade_date);
 
 CREATE TABLE market_institutional_summary (
-    trade_date  DATE PRIMARY KEY,
+    trade_date         DATE NOT NULL,
+    market             VARCHAR(8) NOT NULL CHECK (market IN ('TWSE','TPEX')),
     foreign_net_amount BIGINT NOT NULL,   -- 元
     trust_net_amount   BIGINT NOT NULL,
-    dealer_net_amount  BIGINT NOT NULL
+    dealer_net_amount  BIGINT NOT NULL,
+    PRIMARY KEY (trade_date, market)
 );
 
 CREATE TABLE holder_distribution (
@@ -200,9 +202,8 @@ CREATE TABLE daily_reports (
 
 另外需要調整：
 
-- `stocks` 擴充為全市場上市櫃清單，由 TWSE、TPEX 清單同步，並新增 `market`（TW、US、INDEX）欄位。
+- `stocks` 擴充為全市場上市櫃清單，由 TWSE `STOCK_DAY_ALL` 與 TPEx `tpex_mainboard_quotes` 同步，`stocks.market` 欄位值統一為 `TWSE`（上市）、`TPEX`（上櫃）、`US`、`INDEX`。
 - `watchlists` 已支援多清單，開放 API 建立、改名、刪除清單。
-- `stocks.market` 欄位值：`TWSE`（上市）、`TPEX`（上櫃）、`US`、`INDEX`。上市櫃清單由 `STOCK_DAY_ALL` 與 `tpex_mainboard_quotes` 同步。
 - 現有 `candles` 改由真實歷史資料回填：台股（上市＋上櫃）用 **FinMind `TaiwanStockPrice`**，美股用 Twelve Data。**不再逐月呼叫 TWSE `STOCK_DAY`。** 模擬資料不再寫入。
 - `institutional_flows` 增加 `source` 欄位（`FINMIND`、`TWSE`、`TPEX`）與 `market` 欄位（`TWSE`、`TPEX`），主鍵維持 `(symbol, trade_date)`。
 - 新增 `provider_quota`（`provider`、`window_start`、`used`）記錄 FinMind 與 Twelve Data 的用量，重啟後仍能延續限流狀態。

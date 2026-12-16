@@ -17,7 +17,10 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -79,27 +82,34 @@ public class TpexOpenApiProvider {
             }
             List<StockAndQuote> out = new ArrayList<>(root.size());
             Instant fallbackNow = Instant.now();
+            int skipped = 0;
             for (JsonNode row : root) {
                 try {
-                    String code = row.path("SecuritiesCompanyCode").asText("").trim().toUpperCase();
-                    String name = row.path("CompanyName").asText("").trim();
+                    Map<String, String> fields = normalizeRowKeys(row);
+                    String code = fields.getOrDefault("SecuritiesCompanyCode", "").toUpperCase();
+                    String name = fields.getOrDefault("CompanyName", "");
                     if (!VALID_CODE.matcher(code).matches() || name.isEmpty()) {
+                        skipped++;
+                        log.warn("Skipping TPEx row with missing/invalid code or name: code='{}', name='{}'", code, name);
                         continue;
                     }
-                    double close = TwseOpenApiProvider.parseDouble(row.path("Close").asText(""));
+                    String closeRaw = fields.getOrDefault("Close", "");
+                    double close = TwseOpenApiProvider.parseDouble(closeRaw);
                     if (close <= 0) {
+                        skipped++;
+                        log.warn("Skipping TPEx row {} ({}) due to missing/invalid Close='{}'", code, name, closeRaw);
                         continue;
                     }
-                    double open = TwseOpenApiProvider.parseDoubleOr(row.path("Open").asText(""), close);
-                    double high = TwseOpenApiProvider.parseDoubleOr(row.path("High").asText(""), Math.max(open, close));
-                    double low = TwseOpenApiProvider.parseDoubleOr(row.path("Low").asText(""), Math.min(open, close));
-                    double change = TwseOpenApiProvider.parseDoubleOr(row.path("Change").asText(""), 0.0);
-                    long volume = Math.max(0L, TwseOpenApiProvider.parseLong(row.path("TradingShares").asText("")));
-                    double bid = TwseOpenApiProvider.parseDoubleOr(row.path("LatestBidPrice").asText(""), close);
-                    // Handle official TPEx typo "LatesAskPrice" and fallback to "LatestAskPrice"
-                    String askRaw = row.has("LatesAskPrice")
-                            ? row.path("LatesAskPrice").asText("")
-                            : row.path("LatestAskPrice").asText("");
+                    double open = TwseOpenApiProvider.parseDoubleOr(fields.getOrDefault("Open", ""), close);
+                    double high = TwseOpenApiProvider.parseDoubleOr(fields.getOrDefault("High", ""), Math.max(open, close));
+                    double low = TwseOpenApiProvider.parseDoubleOr(fields.getOrDefault("Low", ""), Math.min(open, close));
+                    double change = TwseOpenApiProvider.parseDoubleOr(fields.getOrDefault("Change", ""), 0.0);
+                    long volume = Math.max(0L, TwseOpenApiProvider.parseLong(fields.getOrDefault("TradingShares", "")));
+                    double bid = TwseOpenApiProvider.parseDoubleOr(fields.getOrDefault("LatestBidPrice", ""), close);
+                    // Handle official TPEx typo "LatesAskPrice" (with trimmed key) and fallback to "LatestAskPrice"
+                    String askRaw = fields.containsKey("LatesAskPrice")
+                            ? fields.get("LatesAskPrice")
+                            : fields.getOrDefault("LatestAskPrice", "");
                     double ask = TwseOpenApiProvider.parseDoubleOr(askRaw, close);
                     if (bid <= 0) bid = close;
                     if (ask <= 0) ask = close;
@@ -108,7 +118,7 @@ public class TpexOpenApiProvider {
                     double prevClose = TwseOpenApiProvider.round2(close - change);
                     if (prevClose <= 0) prevClose = close;
                     double changePct = prevClose > 0 ? TwseOpenApiProvider.round2(change / prevClose * 100.0) : 0.0;
-                    Instant ts = parseRocDate(row.path("Date").asText("")).orElse(fallbackNow);
+                    Instant ts = parseRocDate(fields.getOrDefault("Date", "")).orElse(fallbackNow);
 
                     String symbol = code + ".TWO";
                     String type = code.startsWith("00") ? "ETF" : "STOCK";
@@ -118,9 +128,13 @@ public class TpexOpenApiProvider {
                             open, Math.max(high, Math.max(open, close)), Math.min(low, Math.min(open, close)),
                             prevClose, TwseOpenApiProvider.round2(change), changePct, volume, 0L, "TWD", "CLOSE", false);
                     out.add(new StockAndQuote(stock, quote));
-                } catch (RuntimeException ignored) {
-                    // Gracefully skip malformed row
+                } catch (RuntimeException e) {
+                    skipped++;
+                    log.warn("Skipping malformed TPEx row without aborting batch: {}", e.toString());
                 }
+            }
+            if (skipped > 0) {
+                log.warn("TPEx mainboard quotes parsed {} valid rows and skipped {} malformed/incomplete rows", out.size(), skipped);
             }
             return out;
         } catch (Exception e) {
@@ -177,6 +191,24 @@ public class TpexOpenApiProvider {
             log.warn("Failed to parse TPEx index: {}", e.toString());
             return Optional.empty();
         }
+    }
+
+    /** Trims leading/trailing whitespace on both JSON field names and string values. */
+    static Map<String, String> normalizeRowKeys(JsonNode row) {
+        Map<String, String> map = new LinkedHashMap<>();
+        if (row == null || !row.isObject()) {
+            return map;
+        }
+        Iterator<Map.Entry<String, JsonNode>> it = row.fields();
+        while (it.hasNext()) {
+            Map.Entry<String, JsonNode> entry = it.next();
+            String key = entry.getKey() == null ? "" : entry.getKey().trim();
+            if (!key.isEmpty()) {
+                JsonNode val = entry.getValue();
+                map.put(key, val == null || val.isNull() ? "" : val.asText("").trim());
+            }
+        }
+        return map;
     }
 
     /** Parses ROC date string like {@code 1151130} (115+1911=2026, 11-30) into Taipei 13:30 close instant. */
