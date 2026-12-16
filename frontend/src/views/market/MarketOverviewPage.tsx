@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../../lib/api";
+import { api } from "../../api";
+import { ChartPanel } from "../../components/ChartPanel";
+import { Badge, Button } from "../../components/ui";
 import {
   dirClass,
   fmtChange,
@@ -10,7 +12,6 @@ import {
 } from "../../lib/format";
 import { useStore } from "../../store/useStore";
 import type { MarketIndex, MarketRegion } from "../../types";
-import { ChartPanel } from "../../components/ChartPanel";
 
 const REGION_TABS: { id: MarketRegion; label: string }[] = [
   { id: "tw", label: "台灣指數" },
@@ -18,7 +19,12 @@ const REGION_TABS: { id: MarketRegion; label: string }[] = [
   { id: "intl", label: "國際股市" },
 ];
 
-export function MarketOverviewPage() {
+const trendArrow = (change: number | undefined): string => {
+  if (change === undefined || Number.isNaN(change) || change === 0) return "";
+  return change > 0 ? "▲" : "▼";
+};
+
+export const MarketOverviewPage = () => {
   const marketsOverview = useStore((s) => s.marketsOverview);
   const setMarketsOverview = useStore((s) => s.setMarketsOverview);
   const [region, setRegion] = useState<MarketRegion>("tw");
@@ -29,21 +35,23 @@ export function MarketOverviewPage() {
   useEffect(() => {
     if (marketsOverview) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    api
-      .marketsOverview()
-      .then((data) => {
+
+    const loadOverview = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await api.marketsOverview();
         if (!cancelled) setMarketsOverview(data);
-      })
-      .catch((e: unknown) => {
+      } catch (e: unknown) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : "無法載入大盤資料");
         }
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    };
+
+    void loadOverview();
     return () => {
       cancelled = true;
     };
@@ -59,48 +67,74 @@ export function MarketOverviewPage() {
     return indices.find((i) => i.symbol === selectedSymbol) ?? indices[0];
   }, [indices, selectedSymbol]);
 
+  const staleIndices = useMemo(
+    () =>
+      indices.filter(
+        (idx) =>
+          Boolean(idx.stale) || idx.source === "CACHE" || idx.source === "DB",
+      ),
+    [indices],
+  );
+
   return (
     <div className="card-surface flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Sub-tabs: 台灣指數 / 美股行情 / 國際股市 */}
-      <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <div className="flex items-center gap-1.5">
           {REGION_TABS.map((t) => {
             const active = region === t.id;
             return (
-              <button
+              <Button
                 key={t.id}
-                type="button"
+                variant="ghost"
+                size="sm"
+                active={active}
                 onClick={() => {
                   setRegion(t.id);
                   setSelectedSymbol(null);
                 }}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? "bg-accent text-white"
-                    : "text-muted hover:bg-elevated hover:text-ink"
-                }`}
               >
                 {t.label}
-              </button>
+              </Button>
             );
           })}
         </div>
         {marketsOverview?.timestamp && (
           <span className="tabular text-xs text-muted">
-            更新時間 {fmtTime(marketsOverview.timestamp)}
+            資料時間 {fmtTime(marketsOverview.timestamp)}
           </span>
         )}
       </div>
 
       {/* Main scrollable content: cards + historical K-line chart */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+        {staleIndices.length > 0 && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200"
+          >
+            <span>
+              ⚠ 目前有 {staleIndices.length} 項指數為延遲／快取降級資料（
+              {staleIndices.map((i) => i.name).join("、")}）
+            </span>
+            {marketsOverview?.timestamp && (
+              <span className="tabular font-mono text-[11px] text-amber-300/90">
+                最後更新 {fmtTime(marketsOverview.timestamp)}
+              </span>
+            )}
+          </div>
+        )}
+
         {loading && indices.length === 0 && (
           <div className="py-8 text-center text-sm text-muted">
             載入大盤指數中…
           </div>
         )}
         {error && (
-          <div className="rounded border border-down/40 bg-down/10 px-3 py-2 text-xs text-down">
+          <div
+            role="alert"
+            className="rounded border border-down/40 bg-down/10 px-3 py-2 text-xs text-down"
+          >
             {error}
           </div>
         )}
@@ -110,6 +144,7 @@ export function MarketOverviewPage() {
             {indices.map((idx) => {
               const isSelected = selectedIndex?.symbol === idx.symbol;
               const src = sourceBadge(idx.source, idx.stale);
+              const arrow = trendArrow(idx.change);
               return (
                 <button
                   key={idx.symbol}
@@ -130,13 +165,18 @@ export function MarketOverviewPage() {
                         {idx.symbol}
                       </div>
                     </div>
-                    {src && (
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${src.cls}`}
-                      >
-                        {src.label}
-                      </span>
-                    )}
+                    <div className="flex shrink-0 items-center gap-1">
+                      {src && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] ${src.cls}`}
+                        >
+                          {src.label}
+                        </span>
+                      )}
+                      {idx.stale && !src?.label.includes("延遲") && (
+                        <Badge variant="warn">延遲</Badge>
+                      )}
+                    </div>
                   </div>
 
                   <div
@@ -145,14 +185,17 @@ export function MarketOverviewPage() {
                     {fmtPrice(idx.price, 2)}
                   </div>
 
-                  <div className="mt-1 flex items-center justify-between text-xs">
+                  <div className="mt-1 flex items-center justify-between gap-2 text-xs">
                     <span
-                      className={`tabular font-mono ${dirClass(idx.change)}`}
+                      className={`tabular inline-flex items-center gap-0.5 font-mono font-semibold ${dirClass(idx.change)}`}
                     >
-                      {fmtChange(idx.change, 2)} ({fmtPct(idx.changePercent)})
+                      {arrow && <span aria-hidden="true">{arrow}</span>}
+                      <span>
+                        {fmtChange(idx.change, 2)} ({fmtPct(idx.changePercent)})
+                      </span>
                     </span>
                     <span className="tabular text-[11px] text-muted">
-                      {fmtTime(idx.timestamp)}
+                      資料時間 {fmtTime(idx.timestamp)}
                     </span>
                   </div>
 
@@ -193,4 +236,4 @@ export function MarketOverviewPage() {
       </div>
     </div>
   );
-}
+};
