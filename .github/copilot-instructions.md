@@ -17,13 +17,17 @@
 - **Collector**：`collector/.venv/bin/python -m compileall -q collector/`
 - **Docker**：`docker compose up --build -d`（**嚴禁執行 `docker compose down -v`**，以免清除 PostgreSQL 個人庫存資料）
 
-## 4. 最高資安紅線
+## 4. Git 分支與 PR 鐵律
+- **嚴禁直接在 `main` 分支開發、提交或推送程式碼**。
+- 每次收到新功能或修復需求且獲使用者確認後，**必須先從最新 `develop` 切出新分支 `feature/<slug>`（或 `fix/<slug>`）** 才開始改碼。
+- 完成驗證與 Atomic Commits 後，推送該 `feature/*` 分支並產出指向 **`develop`** 的 PR 連結與完整 PR 描述（變更摘要、測試結果、驗收清單對照）；未經使用者明確同意不得執行 `git push`。
+
+## 5. 最高資安紅線
 - **嚴禁 Hardcode 或輸出任何機密**：包含 API Key（Gemini / FinMind / Twelve Data）、富邦證券帳密、`.pfx` / `.p12` 憑證路徑與密碼、JWT Secret、個人真實股票庫存。
 - 所有機密一律存於 `.env`（已被 `.gitignore` 排除），程式碼內僅能透過環境變數讀取。
 - **前端防 XSS**：嚴禁使用未淨化的 `dangerouslySetInnerHTML`。
-- 未經使用者明確同意，**嚴禁擅自執行 `git push`**。
 
-## 5. 按需載入指引（節省 Token）
+## 6. 按需載入指引（節省 Token）
 - 編輯 `frontend/src/**/*.{ts,tsx}` → 載入 `.github/instructions/frontend-architecture.instructions.md`。
 - 編輯 `backend/src/**/*.java` 或 `collector/**/*.py` → 載入 `.github/instructions/backend-collector-architecture.instructions.md`。
 - 準備提交 → 使用 `/git-commit`；驗收規格 → 使用 `/verify-spec`。
