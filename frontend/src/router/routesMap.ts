@@ -2,6 +2,7 @@ import type { ActiveTab } from "../types";
 
 export const TAB_TO_PATH: Record<ActiveTab, string> = {
   market: "/market",
+  news: "/market/news",
   reports: "/market/reports",
   warroom: "/market/warroom",
   weights: "/market/weights",

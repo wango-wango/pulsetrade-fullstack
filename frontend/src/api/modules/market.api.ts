@@ -2,6 +2,8 @@ import type {
   FeedStatus,
   HeavyweightsResponse,
   MarketIndex,
+  MarketNewsBriefingResponse,
+  MarketNewsCategory,
   MarketRegion,
   MarketsOverview,
   SectorFlowsResponse,
@@ -26,4 +28,13 @@ export const marketApi = {
 
   marketIndices: async (region: MarketRegion): Promise<MarketIndex[]> =>
     apiInterceptors<MarketIndex[]>("get", `/api/v1/markets/${region}/indices`),
+
+  marketNews: async (
+    category: MarketNewsCategory = "ALL",
+    refresh = false,
+  ): Promise<MarketNewsBriefingResponse> =>
+    apiInterceptors<MarketNewsBriefingResponse>("get", "/api/v1/markets/news", {
+      category,
+      refresh,
+    }),
 };
