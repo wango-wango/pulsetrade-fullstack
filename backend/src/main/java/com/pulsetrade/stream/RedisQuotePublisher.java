@@ -2,6 +2,7 @@ package com.pulsetrade.stream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pulsetrade.market.QuoteCache;
 import com.pulsetrade.model.Models.Quote;
 import com.pulsetrade.service.QuoteService;
 import java.time.Duration;
@@ -50,12 +51,6 @@ public class RedisQuotePublisher {
     }
 
     static Duration ttlForSource(String source) {
-        if ("CLOSE".equals(source) || "DB".equals(source)) {
-            return Duration.ofHours(24);
-        }
-        if ("LIVE".equals(source) || "REF".equals(source) || "CACHE".equals(source)) {
-            return Duration.ofMinutes(5);
-        }
-        return Duration.ofSeconds(60);
+        return QuoteCache.ttlForSource(source);
     }
 }
