@@ -87,15 +87,21 @@ public class TwseOpenApiProvider {
             }
             Instant now = Instant.now();
             List<StockAndQuote> out = new ArrayList<>(root.size());
+            int skipped = 0;
             for (JsonNode row : root) {
                 try {
                     String code = row.path("Code").asText("").trim().toUpperCase();
                     String name = row.path("Name").asText("").trim();
                     if (!VALID_CODE.matcher(code).matches() || name.isEmpty()) {
+                        skipped++;
+                        log.warn("Skipping TWSE row with missing/invalid Code or Name: code='{}', name='{}'", code, name);
                         continue;
                     }
-                    double close = parseDouble(row.path("ClosingPrice").asText(""));
+                    String closeRaw = row.path("ClosingPrice").asText("");
+                    double close = parseDouble(closeRaw);
                     if (close <= 0) {
+                        skipped++;
+                        log.warn("Skipping TWSE row {} ({}) due to missing/invalid ClosingPrice='{}'", code, name, closeRaw);
                         continue;
                     }
                     double open = parseDoubleOr(row.path("OpeningPrice").asText(""), close);
@@ -117,9 +123,13 @@ public class TwseOpenApiProvider {
                             open, Math.max(high, Math.max(open, close)), Math.min(low, Math.min(open, close)),
                             prevClose, round2(change), changePct, volume, 0L, "TWD", "CLOSE", false);
                     out.add(new StockAndQuote(stock, quote));
-                } catch (RuntimeException ignored) {
-                    // Skip malformed row without failing batch
+                } catch (RuntimeException e) {
+                    skipped++;
+                    log.warn("Skipping malformed TWSE row without aborting batch: {}", e.toString());
                 }
+            }
+            if (skipped > 0) {
+                log.warn("TWSE STOCK_DAY_ALL parsed {} valid rows and skipped {} malformed/incomplete rows", out.size(), skipped);
             }
             return out;
         } catch (Exception e) {

@@ -268,4 +268,19 @@ public final class Models {
                                             List<HoldingRevenueItem> revenues,
                                             List<HoldingNewsItem> news,
                                             List<String> reminders) {}
+
+    // Market News & AI Product Flow Briefing
+    public record MarketNewsItem(String id, String title, String summary, String category,
+                                 String source, String link, Instant publishedAt) {}
+
+    public record ProductFlowTheme(String theme, String direction, String driver,
+                                   String supplyChainImpact, List<String> relatedSymbols) {}
+
+    public record MarketNewsBriefingResponse(Instant asOf,
+                                             String generatedBy,
+                                             String headline,
+                                             List<String> keyTakeaways,
+                                             List<ProductFlowTheme> productFlows,
+                                             List<MarketNewsItem> news,
+                                             List<String> sourcesUsed) {}
 }

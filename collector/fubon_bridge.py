@@ -52,7 +52,7 @@ VIP_CHANNEL = "channel:quotes:vip"
 HEARTBEAT_KEY = "heartbeat:fubon_neo"
 HEARTBEAT_INTERVAL_SEC = 2.0
 HEARTBEAT_TTL_SEC = 5
-SNAPSHOT_TTL_SEC = 60
+SNAPSHOT_TTL_SEC = 180
 
 SOURCE_TAG = "FUBON_NEO"
 
@@ -203,11 +203,119 @@ class FubonNeoAdapter:
             asks=[DepthLevel(**lvl) for lvl in raw.get("asks", [])],
         )
 
+    def _ensure_state(self, sym: str, price: float = 0.0, prev_close: float = 0.0) -> Dict[str, Any]:
+        st = self._state.get(sym)
+        if st is None:
+            base_ref = prev_close if prev_close > 0 else price
+            st = {
+                "open": price,
+                "high": price,
+                "low": price,
+                "prev_close": base_ref,
+                "last_price": price,
+                "volume": 0,
+                "bids": [],
+                "asks": [],
+            }
+            self._state[sym] = st
+            return st
+        if price > 0:
+            if st.get("open", 0.0) <= 0:
+                st["open"] = price
+            if st.get("high", 0.0) <= 0:
+                st["high"] = price
+            if st.get("low", 0.0) <= 0:
+                st["low"] = price
+            if st.get("prev_close", 0.0) <= 0:
+                st["prev_close"] = prev_close if prev_close > 0 else price
+        if prev_close > 0 and st.get("prev_close", 0.0) <= 0:
+            st["prev_close"] = prev_close
+        st.setdefault("volume", 0)
+        st.setdefault("bids", [])
+        st.setdefault("asks", [])
+        st.setdefault("last_price", price)
+        return st
+
+    def _seed_intraday_snapshots(self, sdk: Any) -> None:
+        rest_stock = getattr(getattr(getattr(sdk, "marketdata", None), "rest_client", None), "stock", None)
+        intraday = getattr(rest_stock, "intraday", None)
+        if intraday is None:
+            return
+        seeded = 0
+        for sym in self.symbols:
+            code = sym.split(".")[0]
+            try:
+                snap = intraday.quote(symbol=code)
+                if not isinstance(snap, dict):
+                    continue
+                ref_price = float(snap.get("referencePrice") or snap.get("previousClose") or 0)
+                price = float(snap.get("lastPrice") or snap.get("closePrice") or ref_price or 0)
+                if price <= 0:
+                    continue
+                open_p = float(snap.get("openPrice") or price)
+                high_p = float(snap.get("highPrice") or price)
+                low_p = float(snap.get("lowPrice") or price)
+                total_vol = snap.get("total", {}).get("tradeVolume") if isinstance(snap.get("total"), dict) else None
+                vol_shares = int(total_vol) * 1000 if total_vol is not None else 0
+                bids = [
+                    {"price": float(b["price"]), "size": int(b["size"])}
+                    for b in (snap.get("bids") or [])[:5]
+                    if float(b.get("price", 0)) > 0
+                ]
+                asks = [
+                    {"price": float(a["price"]), "size": int(a["size"])}
+                    for a in (snap.get("asks") or [])[:5]
+                    if float(a.get("price", 0)) > 0
+                ]
+                st = self._ensure_state(sym, price=price, prev_close=ref_price)
+                st["open"] = open_p
+                st["high"] = high_p
+                st["low"] = low_p
+                st["prev_close"] = ref_price if ref_price > 0 else price
+                st["last_price"] = price
+                st["volume"] = vol_shares
+                if bids:
+                    st["bids"] = bids
+                if asks:
+                    st["asks"] = asks
+
+                quote = self.normalize_tick(
+                    {
+                        "symbol": sym,
+                        "price": price,
+                        "prev_close": st["prev_close"],
+                        "open": st["open"],
+                        "high": st["high"],
+                        "low": st["low"],
+                        "bid": bids[0]["price"] if bids else price,
+                        "ask": asks[0]["price"] if asks else price,
+                        "bid_size": bids[0]["size"] if bids else 0,
+                        "ask_size": asks[0]["size"] if asks else 0,
+                        "volume": st["volume"],
+                        "bids": bids,
+                        "asks": asks,
+                    }
+                )
+                self.bridge.publish_quote(quote)
+                seeded += 1
+            except Exception as exc:
+                log.debug("Snapshot seed skipped for %s: %s", sym, exc)
+        if seeded > 0:
+            log.info("Seeded %d/%d intraday snapshots from Fubon Neo REST API.", seeded, len(self.symbols))
+
     def _handle_ws_message(self, raw_message: str) -> None:
         try:
             msg = json.loads(raw_message) if isinstance(raw_message, str) else raw_message
-            channel = msg.get("channel")
+            if not isinstance(msg, dict):
+                return
+            event = str(msg.get("event", "")).lower()
+            if event in ("authenticated", "subscribed", "unsubscribed", "pong", "heartbeat"):
+                return
+
             data = msg.get("data") or {}
+            if not isinstance(data, dict):
+                return
+            channel = msg.get("channel") or data.get("channel")
             code = str(data.get("symbol", "")).strip().upper()
             if not code:
                 return
@@ -224,7 +332,7 @@ class FubonNeoAdapter:
                     for a in data.get("asks", [])[:5]
                     if float(a.get("price", 0)) > 0
                 ]
-                st = self._state.setdefault(sym, {"bids": [], "asks": []})
+                st = self._ensure_state(sym)
                 st["bids"] = bids
                 st["asks"] = asks
                 return
@@ -233,21 +341,12 @@ class FubonNeoAdapter:
                 price = float(data.get("price", 0))
                 if price <= 0:
                     return
-                st = self._state.setdefault(
-                    sym,
-                    {
-                        "open": price,
-                        "high": price,
-                        "low": price,
-                        "prev_close": float(data.get("referencePrice", price)),
-                        "volume": 0,
-                        "bids": [],
-                        "asks": [],
-                    },
-                )
+                ref_price = float(data.get("referencePrice") or 0)
+                st = self._ensure_state(sym, price=price, prev_close=ref_price)
+                st["last_price"] = price
                 st["high"] = max(st["high"], price)
                 st["low"] = min(st["low"], price)
-                total_vol = data.get("total", {}).get("tradeVolume")
+                total_vol = data.get("total", {}).get("tradeVolume") if isinstance(data.get("total"), dict) else None
                 st["volume"] = int(total_vol) * 1000 if total_vol is not None else st["volume"] + int(data.get("size", 0)) * 1000
                 bids = st.get("bids", [])
                 asks = st.get("asks", [])
@@ -297,6 +396,7 @@ class FubonNeoAdapter:
             raise RuntimeError(f"Fubon Neo login failed: {getattr(accounts, 'message', accounts)}")
 
         sdk.init_realtime()
+        self._seed_intraday_snapshots(sdk)
         stock_ws = sdk.marketdata.websocket_client.stock
         stock_ws.on("message", self._handle_ws_message)
         stock_ws.on("connect", lambda: log.info("Connected to Fubon Neo marketdata WebSocket."))

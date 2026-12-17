@@ -11,6 +11,7 @@ export const MARKET_SUB_TABS: {
   badge?: string;
 }[] = [
   { id: "market", label: "大盤指數", icon: "◉" },
+  { id: "news", label: "最新消息", icon: "📰", badge: "AI" },
   { id: "reports", label: "AI 盤後分析", icon: "✦" },
   { id: "warroom", label: "即時戰情", icon: "⚔", badge: "LIVE" },
   { id: "weights", label: "權值股監控", icon: "⊞" },
@@ -35,6 +36,7 @@ const RETURN_TAB_LABELS: Partial<Record<ActiveTab, string>> = {
   portfolio: "庫存股",
   watchlist: "自選股",
   market: "大盤",
+  news: "大盤",
   reports: "大盤",
   warroom: "大盤",
   weights: "大盤",
