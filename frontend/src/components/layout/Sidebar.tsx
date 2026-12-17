@@ -4,6 +4,7 @@ import type { ActiveTab } from "../../types";
 
 const MARKET_TABS: Set<ActiveTab> = new Set([
   "market",
+  "news",
   "reports",
   "warroom",
   "weights",

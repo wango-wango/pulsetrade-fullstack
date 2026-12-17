@@ -7,9 +7,11 @@ import com.pulsetrade.model.Models.FeedStatus;
 import com.pulsetrade.model.Models.FieldIssue;
 import com.pulsetrade.model.Models.HeavyweightsResponse;
 import com.pulsetrade.model.Models.MarketIndex;
+import com.pulsetrade.model.Models.MarketNewsBriefingResponse;
 import com.pulsetrade.model.Models.MarketsOverview;
 import com.pulsetrade.model.Models.SectorFlowsResponse;
 import com.pulsetrade.model.Models.Stock;
+import com.pulsetrade.service.MarketNewsService;
 import com.pulsetrade.service.QuantMarketService;
 import com.pulsetrade.service.StockService;
 import com.pulsetrade.stream.MarketDataRouter;
@@ -22,6 +24,7 @@ import java.util.Set;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -36,17 +39,20 @@ public class MarketController {
     private final MarketDataRouter router;
     private final JwtService jwtService;
     private final QuantMarketService quantMarketService;
+    private final MarketNewsService marketNewsService;
 
     public MarketController(Optional<MarketSyncService> marketSync,
                             StockService stockService,
                             MarketDataRouter router,
                             JwtService jwtService,
-                            QuantMarketService quantMarketService) {
+                            QuantMarketService quantMarketService,
+                            MarketNewsService marketNewsService) {
         this.marketSync = marketSync;
         this.stockService = stockService;
         this.router = router;
         this.jwtService = jwtService;
         this.quantMarketService = quantMarketService;
+        this.marketNewsService = marketNewsService;
     }
 
     @GetMapping("/overview")
@@ -64,6 +70,13 @@ public class MarketController {
     public SectorFlowsResponse sectorFlows(HttpServletRequest request) {
         AuthPrincipal principal = jwtService.resolvePrincipal(request.getHeader("Authorization"));
         return quantMarketService.sectorFlows(principal.isAdmin());
+    }
+
+    @GetMapping("/news")
+    public MarketNewsBriefingResponse news(
+            @RequestParam(defaultValue = "ALL") String category,
+            @RequestParam(defaultValue = "false") boolean refresh) {
+        return marketNewsService.getBriefing(category, refresh);
     }
 
     @GetMapping("/feed-status")
