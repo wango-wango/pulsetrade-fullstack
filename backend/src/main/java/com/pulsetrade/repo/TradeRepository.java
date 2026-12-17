@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -42,6 +43,14 @@ public class TradeRepository {
                 (rs, i) -> map(rs), userId, symbol);
     }
 
+    public Optional<TradeRow> findByIdAndUser(long id, UUID userId) {
+        List<TradeRow> rows = jdbc.query(
+                "SELECT id, user_id, symbol, side, quantity, price, fee, tax, traded_at, note "
+                        + "FROM trades WHERE id = ? AND user_id = ?",
+                (rs, i) -> map(rs), id, userId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
     public TradeRow insert(UUID userId, String symbol, String side, long quantity,
                            double price, double fee, double tax, Instant tradedAt, String note) {
         return jdbc.queryForObject(
@@ -52,6 +61,19 @@ public class TradeRepository {
                 userId, symbol, side, quantity,
                 BigDecimal.valueOf(price), BigDecimal.valueOf(fee), BigDecimal.valueOf(tax),
                 Timestamp.from(tradedAt), note);
+    }
+
+    public Optional<TradeRow> update(long id, UUID userId, String symbol, String side, long quantity,
+                                     double price, double fee, double tax, Instant tradedAt, String note) {
+        List<TradeRow> rows = jdbc.query(
+                "UPDATE trades SET symbol = ?, side = ?, quantity = ?, price = ?, fee = ?, tax = ?, traded_at = ?, note = ? "
+                        + "WHERE id = ? AND user_id = ? "
+                        + "RETURNING id, user_id, symbol, side, quantity, price, fee, tax, traded_at, note",
+                (rs, i) -> map(rs),
+                symbol, side, quantity,
+                BigDecimal.valueOf(price), BigDecimal.valueOf(fee), BigDecimal.valueOf(tax),
+                Timestamp.from(tradedAt), note, id, userId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
     public boolean deleteByIdAndUser(long id, UUID userId) {

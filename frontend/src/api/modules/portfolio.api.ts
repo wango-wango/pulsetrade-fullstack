@@ -14,6 +14,16 @@ export const portfolioApi = {
   createTrade: async (payload: CreateTradeRequest): Promise<TradeRecord> =>
     apiInterceptors<TradeRecord>("post", "/api/v1/trades", payload),
 
+  updateTrade: async (
+    id: string,
+    payload: CreateTradeRequest,
+  ): Promise<TradeRecord> =>
+    apiInterceptors<TradeRecord>(
+      "put",
+      `/api/v1/trades/${encodeURIComponent(id)}`,
+      payload,
+    ),
+
   deleteTrade: async (id: string): Promise<void> =>
     apiInterceptors<void>("delete", `/api/v1/trades/${encodeURIComponent(id)}`),
 

@@ -100,6 +100,51 @@ function estimateTwFeeAndTax(
   return { isTw, isEtf, gross, fee, tax };
 }
 
+const trendArrow = (n: number | undefined): string => {
+  if (n === undefined || Number.isNaN(n) || n === 0) return "";
+  return n > 0 ? "▲" : "▼";
+};
+
+const toLocalInputValue = (iso: string | undefined): string => {
+  if (!iso) return nowLocalInputValue();
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return nowLocalInputValue();
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const positionSourceBadge = (
+  source: PositionItem["quoteSource"],
+  stale: boolean | undefined,
+): { label: string; cls: string } | null => {
+  if (stale || source === "CACHE" || source === "FALLBACK") {
+    return {
+      label: source === "FALLBACK" ? "成本估算(延遲)" : "快取(延遲)",
+      cls: "bg-amber-500/20 text-amber-300",
+    };
+  }
+  switch (source) {
+    case "LIVE":
+      return null;
+    case "CLOSE":
+      return { label: "收盤", cls: "bg-slate-500/25 text-slate-300" };
+    case "REF":
+      return { label: "參考價", cls: "bg-sky-500/20 text-sky-300" };
+    case "DB":
+      return { label: "歷史", cls: "bg-zinc-500/25 text-zinc-300" };
+    default:
+      return null;
+  }
+};
+
+const isPositionDegraded = (pos: PositionItem): boolean =>
+  Boolean(
+    pos.stale ||
+    pos.quoteSource === "CACHE" ||
+    pos.quoteSource === "DB" ||
+    pos.quoteSource === "FALLBACK",
+  );
+
 interface PnlDonutProps {
   winningAmount: number;
   losingAmount: number;
@@ -243,6 +288,7 @@ export function PortfolioPage() {
 
   const [subTab, setSubTab] = useState<PortfolioSubTab>("positions");
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingTradeId, setEditingTradeId] = useState<string | null>(null);
 
   // Add Trade Form state
   const [symbolQuery, setSymbolQuery] = useState("");
@@ -397,6 +443,7 @@ export function PortfolioPage() {
       : Math.max(0, estimate.gross - effectiveFee - effectiveTax);
 
   const resetForm = () => {
+    setEditingTradeId(null);
     setSymbolQuery("");
     setSelectedStock(null);
     setSide("BUY");
@@ -408,6 +455,23 @@ export function PortfolioPage() {
     setNote("");
     setFormError(null);
     setDropdownOpen(false);
+  };
+
+  const handleStartEditTrade = (tr: TradeRecord) => {
+    setEditingTradeId(tr.id);
+    const matched = storeStocks.find((s) => s.symbol === tr.symbol) ?? null;
+    setSelectedStock(matched);
+    setSymbolQuery(matched ? `${matched.symbol} ${matched.name}` : tr.symbol);
+    setSide(tr.side);
+    setQuantity(String(tr.quantity));
+    setPrice(String(tr.price));
+    setTradedAt(toLocalInputValue(tr.tradedAt));
+    setCustomFee(String(tr.fee));
+    setCustomTax(String(tr.tax));
+    setNote(tr.note ?? "");
+    setFormError(null);
+    setDropdownOpen(false);
+    setShowAddForm(true);
   };
 
   const handleSelectStockOption = (stock: Stock) => {
@@ -439,6 +503,19 @@ export function PortfolioPage() {
     if (parsedPrice <= 0) {
       setFormError("成交價必須大於 0");
       return;
+    }
+
+    if (side === "SELL" && !editingTradeId) {
+      const heldPos = (portfolio?.positions ?? []).find(
+        (p) => p.symbol.toUpperCase() === sym,
+      );
+      const heldQty = heldPos?.quantity ?? 0;
+      if (parsedQty > heldQty) {
+        setFormError(
+          `賣出股數 (${parsedQty.toLocaleString("en-US")}) 超過目前持有股數 (${heldQty.toLocaleString("en-US")})，無法超賣`,
+        );
+        return;
+      }
     }
 
     const payload: CreateTradeRequest = {
@@ -475,12 +552,22 @@ export function PortfolioPage() {
 
     setSubmitting(true);
     try {
-      await api.createTrade(payload);
+      if (editingTradeId) {
+        await api.updateTrade(editingTradeId, payload);
+      } else {
+        await api.createTrade(payload);
+      }
       resetForm();
       setShowAddForm(false);
       await loadAll();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "新增交易失敗");
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : editingTradeId
+            ? "更新交易失敗"
+            : "新增交易失敗",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -522,6 +609,10 @@ export function PortfolioPage() {
   );
 
   const positions = portfolio?.positions ?? [];
+  const degradedPositions = useMemo(
+    () => positions.filter((pos) => isPositionDegraded(pos)),
+    [positions],
+  );
 
   if (!isAuthenticated) {
     return (
@@ -606,15 +697,40 @@ export function PortfolioPage() {
         </div>
       )}
 
+      {degradedPositions.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+        >
+          <span>
+            ⚠ 目前有 {degradedPositions.length} 檔持股使用延遲／快取報價（
+            {degradedPositions.map((p) => p.symbol).join("、")}
+            ），損益以最新快取價估算
+          </span>
+          {portfolio?.asOf && (
+            <span className="tabular font-mono text-[11px] text-amber-300/90">
+              資料時間 {fmtTime(portfolio.asOf)}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Top KPI Cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="card-surface p-4">
           <div className="text-xs font-medium text-muted">今日損益</div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span
-              className={`tabular text-xl font-extrabold ${dirClass(portfolio?.todayPnl)}`}
+              className={`tabular inline-flex items-center gap-1 text-xl font-extrabold ${dirClass(portfolio?.todayPnl)}`}
             >
-              {portfolio ? fmtCurrency(portfolio.todayPnl, true) : "--"}
+              {portfolio && trendArrow(portfolio.todayPnl) && (
+                <span aria-hidden="true" className="text-sm">
+                  {trendArrow(portfolio.todayPnl)}
+                </span>
+              )}
+              <span>
+                {portfolio ? fmtCurrency(portfolio.todayPnl, true) : "--"}
+              </span>
             </span>
             <span
               className={`tabular rounded-lg px-2 py-0.5 text-xs font-bold ${
@@ -629,7 +745,7 @@ export function PortfolioPage() {
             </span>
           </div>
           <div className="mt-1 text-[11px] text-muted">
-            依現價與昨收價即時估算
+            依現價與除息參考價即時估算
           </div>
         </div>
 
@@ -637,9 +753,16 @@ export function PortfolioPage() {
           <div className="text-xs font-medium text-muted">累積未實現損益</div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span
-              className={`tabular text-xl font-extrabold ${dirClass(portfolio?.unrealizedPnl)}`}
+              className={`tabular inline-flex items-center gap-1 text-xl font-extrabold ${dirClass(portfolio?.unrealizedPnl)}`}
             >
-              {portfolio ? fmtCurrency(portfolio.unrealizedPnl, true) : "--"}
+              {portfolio && trendArrow(portfolio.unrealizedPnl) && (
+                <span aria-hidden="true" className="text-sm">
+                  {trendArrow(portfolio.unrealizedPnl)}
+                </span>
+              )}
+              <span>
+                {portfolio ? fmtCurrency(portfolio.unrealizedPnl, true) : "--"}
+              </span>
             </span>
             <span
               className={`tabular rounded-lg px-2 py-0.5 text-xs font-bold ${
@@ -662,9 +785,16 @@ export function PortfolioPage() {
           <div className="text-xs font-medium text-muted">已實現損益</div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span
-              className={`tabular text-xl font-extrabold ${dirClass(portfolio?.realizedPnl)}`}
+              className={`tabular inline-flex items-center gap-1 text-xl font-extrabold ${dirClass(portfolio?.realizedPnl)}`}
             >
-              {portfolio ? fmtCurrency(portfolio.realizedPnl, true) : "--"}
+              {portfolio && trendArrow(portfolio.realizedPnl) && (
+                <span aria-hidden="true" className="text-sm">
+                  {trendArrow(portfolio.realizedPnl)}
+                </span>
+              )}
+              <span>
+                {portfolio ? fmtCurrency(portfolio.realizedPnl, true) : "--"}
+              </span>
             </span>
           </div>
           <div className="mt-1 text-[11px] text-muted">
@@ -693,7 +823,9 @@ export function PortfolioPage() {
         >
           <div className="mb-3 flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-bold text-ink">新增買賣交易紀錄</h2>
+              <h2 className="text-sm font-bold text-ink">
+                {editingTradeId ? "編輯買賣交易紀錄" : "新增買賣交易紀錄"}
+              </h2>
               <p className="text-[11px] text-muted">
                 支援台股上市（TWSE）、上櫃（TPEx）與美股（US）整股／零股
               </p>
@@ -955,7 +1087,11 @@ export function PortfolioPage() {
                   disabled={submitting}
                   className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-accentSoft disabled:opacity-50"
                 >
-                  {submitting ? "送出中..." : "確認新增交易"}
+                  {submitting
+                    ? "送出中..."
+                    : editingTradeId
+                      ? "儲存變更"
+                      : "確認新增交易"}
                 </button>
               </div>
             </div>
@@ -1109,6 +1245,12 @@ export function PortfolioPage() {
                 <tbody className="divide-y divide-line/60">
                   {positions.map((pos) => {
                     const badge = marketBadge(pos.market);
+                    const srcBadge = positionSourceBadge(
+                      pos.quoteSource,
+                      pos.stale,
+                    );
+                    const todayArrow = trendArrow(pos.todayPnl);
+                    const unrealizedArrow = trendArrow(pos.unrealizedPnl);
                     return (
                       <tr
                         key={pos.symbol}
@@ -1116,7 +1258,7 @@ export function PortfolioPage() {
                         className="cursor-pointer transition hover:bg-elevated/60"
                       >
                         <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono font-bold text-ink">
                               {pos.symbol}
                             </span>
@@ -1127,9 +1269,34 @@ export function PortfolioPage() {
                                 {badge.label}
                               </span>
                             )}
+                            {srcBadge && (
+                              <span
+                                title={
+                                  pos.quoteTimestamp
+                                    ? `報價時間 ${fmtTime(pos.quoteTimestamp)}`
+                                    : undefined
+                                }
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${srcBadge.cls}`}
+                              >
+                                {srcBadge.label}
+                              </span>
+                            )}
+                            {pos.exDividendAdjusted && (
+                              <span
+                                title={`今日除息參考價 ${fmtPrice(pos.referencePrice ?? pos.prevClose, 2)}（現金股利 ${pos.cashDividendToday ?? 0}）`}
+                                className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300"
+                              >
+                                除息參考價
+                              </span>
+                            )}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-muted">
-                            {pos.name}
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted">
+                            <span>{pos.name}</span>
+                            {pos.quoteTimestamp && (
+                              <span className="tabular font-mono text-[10px] text-muted/80">
+                                {fmtTime(pos.quoteTimestamp)}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="tabular px-3 py-3 text-right font-mono text-ink">
@@ -1138,14 +1305,19 @@ export function PortfolioPage() {
                         <td className="tabular px-3 py-3 text-right font-mono text-muted">
                           {fmtPrice(pos.avgCost, 2)}
                         </td>
-                        <td className="tabular px-3 py-3 text-right font-mono font-semibold text-ink">
+                        <td
+                          className={`tabular px-3 py-3 text-right font-mono font-semibold ${dirClass(pos.todayPnl)}`}
+                        >
                           {fmtPrice(pos.currentPrice, 2)}
                         </td>
                         <td className="tabular px-3 py-3 text-right font-mono">
                           <div
-                            className={`font-semibold ${dirClass(pos.todayPnl)}`}
+                            className={`inline-flex items-center justify-end gap-0.5 font-semibold ${dirClass(pos.todayPnl)}`}
                           >
-                            {fmtChange(pos.todayPnl, 0)}
+                            {todayArrow && (
+                              <span aria-hidden="true">{todayArrow}</span>
+                            )}
+                            <span>{fmtChange(pos.todayPnl, 0)}</span>
                           </div>
                           <div
                             className={`text-[10px] ${dirClass(pos.todayPnlPercent)}`}
@@ -1155,9 +1327,12 @@ export function PortfolioPage() {
                         </td>
                         <td className="tabular px-3 py-3 text-right font-mono">
                           <div
-                            className={`font-semibold ${dirClass(pos.unrealizedPnl)}`}
+                            className={`inline-flex items-center justify-end gap-0.5 font-semibold ${dirClass(pos.unrealizedPnl)}`}
                           >
-                            {fmtChange(pos.unrealizedPnl, 0)}
+                            {unrealizedArrow && (
+                              <span aria-hidden="true">{unrealizedArrow}</span>
+                            )}
+                            <span>{fmtChange(pos.unrealizedPnl, 0)}</span>
                           </div>
                           <div
                             className={`text-[10px] ${dirClass(pos.unrealizedPnlPercent)}`}
@@ -1262,15 +1437,25 @@ export function PortfolioPage() {
                           {tr.note || "--"}
                         </td>
                         <td className="px-4 py-2.5 text-right">
-                          <button
-                            type="button"
-                            disabled={deletingId === tr.id}
-                            onClick={() => void handleDeleteTrade(tr.id)}
-                            aria-label={`刪除 ${tr.symbol} 交易紀錄`}
-                            className="rounded-lg border border-line px-2.5 py-1 text-[11px] font-medium text-muted transition hover:border-down/50 hover:bg-down/10 hover:text-down disabled:opacity-50"
-                          >
-                            {deletingId === tr.id ? "刪除中..." : "刪除"}
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditTrade(tr)}
+                              aria-label={`編輯 ${tr.symbol} 交易紀錄`}
+                              className="rounded-lg border border-line px-2.5 py-1 text-[11px] font-medium text-muted transition hover:border-accent/50 hover:bg-accent/10 hover:text-accent"
+                            >
+                              編輯
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === tr.id}
+                              onClick={() => void handleDeleteTrade(tr.id)}
+                              aria-label={`刪除 ${tr.symbol} 交易紀錄`}
+                              className="rounded-lg border border-line px-2.5 py-1 text-[11px] font-medium text-muted transition hover:border-down/50 hover:bg-down/10 hover:text-down disabled:opacity-50"
+                            >
+                              {deletingId === tr.id ? "刪除中..." : "刪除"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
