@@ -21,7 +21,10 @@ import com.pulsetrade.repo.TradeRepository.TradeRow;
 import com.pulsetrade.stream.MarketDataRouter;
 import com.pulsetrade.web.ApiException;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -173,6 +176,95 @@ class PositionServiceTest {
                     assertThat(apiEx.status()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(apiEx.errors()).isNotEmpty();
                     assertThat(apiEx.errors().get(0).message()).contains("sell quantity exceeds held position");
+                    assertThat(apiEx.errors().get(0).message()).contains("超過目前持有股數");
                 });
+    }
+
+    @Test
+    void updateTradeSucceedsAndRejectsOversellOnEditOrDelete() {
+        Instant t1 = Instant.parse("2026-01-01T02:00:00Z");
+        Instant t2 = Instant.parse("2026-01-02T02:00:00Z");
+        TradeRow buyRow = new TradeRow(1L, PositionService.DEMO_USER_ID, "2330.TW", "BUY",
+                1000L, 500.0, 427.0, 0.0, t1, "initial");
+        TradeRow sellRow = new TradeRow(2L, PositionService.DEMO_USER_ID, "2330.TW", "SELL",
+                600L, 550.0, 282.0, 990.0, t2, "partial");
+
+        when(tradeRepo.findByIdAndUser(1L, PositionService.DEMO_USER_ID)).thenReturn(Optional.of(buyRow));
+        when(tradeRepo.findByUserAndSymbolAsc(PositionService.DEMO_USER_ID, "2330.TW"))
+                .thenReturn(List.of(buyRow, sellRow));
+
+        // Reducing BUY qty from 1000 -> 500 would make subsequent SELL 600 oversell -> rejected
+        CreateTradeRequest shrinkBuy = new CreateTradeRequest(
+                "2330.TW", "BUY", 500L, 500.0, null, null, t1, "shrink");
+        assertThatThrownBy(() -> service.updateTrade(1L, shrinkBuy))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        // Deleting BUY row when SELL 600 exists -> rejected
+        assertThatThrownBy(() -> service.deleteTrade(1L))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        // Valid update: BUY qty 1000 -> 1200 @ 510
+        CreateTradeRequest validEdit = new CreateTradeRequest(
+                "2330.TW", "BUY", 1200L, 510.0, 500.0, 0.0, t1, "edited");
+        when(tradeRepo.update(eq(1L), eq(PositionService.DEMO_USER_ID), eq("2330.TW"), eq("BUY"),
+                eq(1200L), eq(510.0), eq(500.0), eq(0.0), eq(t1), eq("edited")))
+                .thenReturn(Optional.of(new TradeRow(1L, PositionService.DEMO_USER_ID, "2330.TW", "BUY",
+                        1200L, 510.0, 500.0, 0.0, t1, "edited")));
+
+        TradeRecord updated = service.updateTrade(1L, validEdit);
+        assertThat(updated.quantity()).isEqualTo(1200L);
+        assertThat(updated.price()).isEqualTo(510.0);
+        assertThat(updated.note()).isEqualTo("edited");
+    }
+
+    @Test
+    void handlesExDividendReferencePriceForCachedVsLiveQuotesAndStalePropagation() {
+        LocalDate exDivDate = LocalDate.of(2026, 6, 18);
+        Clock fixedClock = Clock.fixed(
+                exDivDate.atTime(10, 0).atZone(ZoneId.of("Asia/Taipei")).toInstant(),
+                ZoneId.of("Asia/Taipei"));
+        PositionService exDivService = new PositionService(
+                tradeRepo, stockService, router,
+                0.001425, 0.6, 20.0, 0.003, 0.001,
+                (symbol, date) -> ("2330.TW".equals(symbol) && exDivDate.equals(date)) ? 4.5 : 0.0,
+                fixedClock);
+
+        when(tradeRepo.findAllByUserAsc(PositionService.DEMO_USER_ID)).thenReturn(List.of(
+                new TradeRow(1L, PositionService.DEMO_USER_ID, "2330.TW", "BUY",
+                        1000L, 900.0, 769.0, 0.0, Instant.parse("2026-01-01T02:00:00Z"), null)
+        ));
+
+        // 1) CACHE quote (stale=true): prevClose=1000 is unadjusted -> ex-div referencePrice = 1000 - 4.5 = 995.5
+        //    currentPrice=1005.5 -> todayPnl = (1005.5 - 995.5) * 1000 = +10,000; todayPnlPercent = 10,000 / 995,500 * 100 = 1.00%
+        Instant quoteTs = Instant.parse("2026-06-18T02:00:00Z");
+        Quote cachedQuote = new Quote("2330.TW", 1L, quoteTs, 1005.5, 1005.0, 1006.0, 1.0,
+                10, 10, 996.0, 1008.0, 995.0, 1000.0, 5.5, 0.55, 15_000L, 0L, "TWD", "CACHE", true);
+        when(router.resolveQuote(eq("2330.TW"), eq(false))).thenReturn(cachedQuote);
+
+        PortfolioSummary cachedSummary = exDivService.getPortfolio(false);
+        PositionItem cachedItem = cachedSummary.positions().get(0);
+        assertThat(cachedItem.referencePrice()).isEqualTo(995.5);
+        assertThat(cachedItem.exDividendAdjusted()).isTrue();
+        assertThat(cachedItem.cashDividendToday()).isEqualTo(4.5);
+        assertThat(cachedItem.todayPnl()).isEqualTo(10_000.0);
+        assertThat(cachedItem.todayPnlPercent()).isEqualTo(1.0);
+        assertThat(cachedItem.quoteSource()).isEqualTo("CACHE");
+        assertThat(cachedItem.stale()).isTrue();
+        assertThat(cachedItem.quoteTimestamp()).isEqualTo(quoteTs);
+
+        // 2) LIVE quote: upstream MIS prevClose=995.5 is ALREADY ex-dividend adjusted -> must NOT double-subtract
+        Quote liveQuote = new Quote("2330.TW", 2L, quoteTs, 1005.5, 1005.0, 1006.0, 1.0,
+                10, 10, 996.0, 1008.0, 995.0, 995.5, 10.0, 1.0, 20_000L, 0L, "TWD", "LIVE", false);
+        when(router.resolveQuote(eq("2330.TW"), eq(false))).thenReturn(liveQuote);
+
+        PortfolioSummary liveSummary = exDivService.getPortfolio(false);
+        PositionItem liveItem = liveSummary.positions().get(0);
+        assertThat(liveItem.referencePrice()).isEqualTo(995.5);
+        assertThat(liveItem.exDividendAdjusted()).isTrue();
+        assertThat(liveItem.todayPnl()).isEqualTo(10_000.0);
+        assertThat(liveItem.quoteSource()).isEqualTo("LIVE");
+        assertThat(liveItem.stale()).isFalse();
     }
 }

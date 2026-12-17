@@ -55,8 +55,9 @@ class PortfolioControllerTest {
         ApiException ex5 = assertThrows(ApiException.class, () -> controller.deleteTrade(1L, req));
         CreateTradeRequest body = new CreateTradeRequest("2330.TW", "BUY", 10, 1000.0, 0.0, 0.0, Instant.now(), null);
         ApiException ex6 = assertThrows(ApiException.class, () -> controller.createTrade(body, req));
+        ApiException ex7 = assertThrows(ApiException.class, () -> controller.updateTrade(1L, body, req));
 
-        for (ApiException ex : List.of(ex1, ex2, ex3, ex4, ex5, ex6)) {
+        for (ApiException ex : List.of(ex1, ex2, ex3, ex4, ex5, ex6, ex7)) {
             assertEquals(HttpStatus.UNAUTHORIZED, ex.status());
         }
         verifyNoInteractions(positionService, healthService, insightsService, userRepository);
@@ -87,5 +88,9 @@ class PortfolioControllerTest {
 
         controller.portfolioInsights(req);
         verify(insightsService).getInsights(adminId, true);
+
+        CreateTradeRequest editBody = new CreateTradeRequest("2330.TW", "BUY", 20, 990.0, 0.0, 0.0, Instant.now(), "edit");
+        controller.updateTrade(1L, editBody, req);
+        verify(positionService).updateTrade(adminId, 1L, editBody);
     }
 }

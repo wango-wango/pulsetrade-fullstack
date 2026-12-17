@@ -297,6 +297,12 @@ export interface PositionItem {
   unrealizedPnl: number;
   unrealizedPnlPercent: number;
   realizedPnl: number;
+  referencePrice?: number;
+  exDividendAdjusted?: boolean;
+  cashDividendToday?: number;
+  quoteSource?: QuoteSource | "FALLBACK";
+  stale?: boolean;
+  quoteTimestamp?: string | null;
 }
 
 export interface PortfolioSummary {

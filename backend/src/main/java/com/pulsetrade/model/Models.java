@@ -134,7 +134,18 @@ public final class Models {
     public record PositionItem(String symbol, String name, String market, String currency, long quantity,
                                double avgCost, double currentPrice, double prevClose, double marketValue,
                                double costBasis, double todayPnl, double todayPnlPercent,
-                               double unrealizedPnl, double unrealizedPnlPercent, double realizedPnl) {}
+                               double unrealizedPnl, double unrealizedPnlPercent, double realizedPnl,
+                               double referencePrice, boolean exDividendAdjusted, double cashDividendToday,
+                               String quoteSource, boolean stale, Instant quoteTimestamp) {
+        public PositionItem(String symbol, String name, String market, String currency, long quantity,
+                            double avgCost, double currentPrice, double prevClose, double marketValue,
+                            double costBasis, double todayPnl, double todayPnlPercent,
+                            double unrealizedPnl, double unrealizedPnlPercent, double realizedPnl) {
+            this(symbol, name, market, currency, quantity, avgCost, currentPrice, prevClose, marketValue,
+                    costBasis, todayPnl, todayPnlPercent, unrealizedPnl, unrealizedPnlPercent, realizedPnl,
+                    prevClose, false, 0.0, "LIVE", false, null);
+        }
+    }
 
     public record PortfolioSummary(Instant asOf, double totalMarketValue, double totalCost,
                                    double todayPnl, double todayPnlPercent, double unrealizedPnl,

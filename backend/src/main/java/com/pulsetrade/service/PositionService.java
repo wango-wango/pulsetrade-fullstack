@@ -1,19 +1,24 @@
 package com.pulsetrade.service;
 
 import com.pulsetrade.model.Models.CreateTradeRequest;
+import com.pulsetrade.model.Models.DividendEvent;
 import com.pulsetrade.model.Models.FieldIssue;
 import com.pulsetrade.model.Models.PortfolioSummary;
 import com.pulsetrade.model.Models.PositionItem;
 import com.pulsetrade.model.Models.Quote;
 import com.pulsetrade.model.Models.Stock;
 import com.pulsetrade.model.Models.TradeRecord;
+import com.pulsetrade.provider.FinMindClient;
 import com.pulsetrade.repo.TradeRepository;
 import com.pulsetrade.repo.TradeRepository.TradeRow;
 import com.pulsetrade.stream.MarketDataRouter;
 import com.pulsetrade.web.ApiException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -21,8 +26,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -34,7 +41,15 @@ import org.springframework.stereotype.Service;
 @Service
 public class PositionService {
     public static final UUID DEMO_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final ZoneId TAIPEI_ZONE = ZoneId.of("Asia/Taipei");
     private static final Logger log = LoggerFactory.getLogger(PositionService.class);
+
+    @FunctionalInterface
+    public interface ExDividendLookup {
+        double findCashDividendOnDate(String symbol, LocalDate tradeDate);
+    }
+
+    public record ReferencePriceResult(double referencePrice, boolean exDividendAdjusted, double cashDividendToday) {}
 
     private final TradeRepository tradeRepo;
     private final StockService stockService;
@@ -44,16 +59,50 @@ public class PositionService {
     private final double twMinFee;
     private final double twStockTaxRate;
     private final double twEtfTaxRate;
+    private final ExDividendLookup exDividendLookup;
+    private final Clock clock;
+    private final Map<String, Double> exDividendDailyCache = new ConcurrentHashMap<>();
 
     @Autowired
     public PositionService(TradeRepository tradeRepo,
                            StockService stockService,
                            MarketDataRouter router,
+                           ObjectProvider<FinMindClient> finMindClientProvider,
                            @Value("${pulsetrade.portfolio.tw-fee-rate:0.001425}") double twFeeRate,
                            @Value("${pulsetrade.portfolio.tw-fee-discount:0.6}") double twFeeDiscount,
                            @Value("${pulsetrade.portfolio.tw-min-fee:20.0}") double twMinFee,
                            @Value("${pulsetrade.portfolio.tw-stock-tax-rate:0.003}") double twStockTaxRate,
                            @Value("${pulsetrade.portfolio.tw-etf-tax-rate:0.001}") double twEtfTaxRate) {
+        this(tradeRepo, stockService, router,
+                twFeeRate, twFeeDiscount, twMinFee, twStockTaxRate, twEtfTaxRate,
+                buildFinMindExDividendLookup(finMindClientProvider != null ? finMindClientProvider.getIfAvailable() : null),
+                Clock.system(TAIPEI_ZONE));
+    }
+
+    public PositionService(TradeRepository tradeRepo,
+                           StockService stockService,
+                           MarketDataRouter router,
+                           double twFeeRate,
+                           double twFeeDiscount,
+                           double twMinFee,
+                           double twStockTaxRate,
+                           double twEtfTaxRate) {
+        this(tradeRepo, stockService, router,
+                twFeeRate, twFeeDiscount, twMinFee, twStockTaxRate, twEtfTaxRate,
+                (symbol, date) -> 0.0,
+                Clock.system(TAIPEI_ZONE));
+    }
+
+    public PositionService(TradeRepository tradeRepo,
+                           StockService stockService,
+                           MarketDataRouter router,
+                           double twFeeRate,
+                           double twFeeDiscount,
+                           double twMinFee,
+                           double twStockTaxRate,
+                           double twEtfTaxRate,
+                           ExDividendLookup exDividendLookup,
+                           Clock clock) {
         this.tradeRepo = tradeRepo;
         this.stockService = stockService;
         this.router = router;
@@ -62,6 +111,33 @@ public class PositionService {
         this.twMinFee = twMinFee;
         this.twStockTaxRate = twStockTaxRate;
         this.twEtfTaxRate = twEtfTaxRate;
+        this.exDividendLookup = exDividendLookup != null ? exDividendLookup : (s, d) -> 0.0;
+        this.clock = clock != null ? clock : Clock.system(TAIPEI_ZONE);
+    }
+
+    private static ExDividendLookup buildFinMindExDividendLookup(FinMindClient finMindClient) {
+        if (finMindClient == null) {
+            return (symbol, tradeDate) -> 0.0;
+        }
+        return (symbol, tradeDate) -> {
+            try {
+                List<DividendEvent> events = finMindClient.fetchDividendEvents(symbol, tradeDate.minusDays(7));
+                if (events == null || events.isEmpty()) {
+                    return 0.0;
+                }
+                String targetDate = tradeDate.toString();
+                double totalCash = 0.0;
+                for (DividendEvent ev : events) {
+                    if (ev != null && targetDate.equals(ev.exDate()) && ev.cashDividend() > 0.0) {
+                        totalCash += ev.cashDividend();
+                    }
+                }
+                return totalCash;
+            } catch (Exception e) {
+                log.debug("Ex-dividend lookup failed for {} on {}: {}", symbol, tradeDate, e.toString());
+                return 0.0;
+            }
+        };
     }
 
     public List<TradeRecord> listTrades() {
@@ -79,6 +155,79 @@ public class PositionService {
     }
 
     public TradeRecord createTrade(UUID userId, CreateTradeRequest req) {
+        ValidatedTrade validated = validateAndPrepareTrade(req);
+        if ("SELL".equals(validated.side)) {
+            validateSellQuantity(userId, validated.stock.symbol(), validated.quantity, validated.tradedAt);
+        }
+
+        TradeRow saved = tradeRepo.insert(
+                userId, validated.stock.symbol(), validated.side, validated.quantity,
+                validated.price, validated.fee, validated.tax, validated.tradedAt, validated.note);
+        return toRecord(saved, validated.stock);
+    }
+
+    public TradeRecord updateTrade(long id, CreateTradeRequest req) {
+        return updateTrade(DEMO_USER_ID, id, req);
+    }
+
+    public TradeRecord updateTrade(UUID userId, long id, CreateTradeRequest req) {
+        TradeRow existing = tradeRepo.findByIdAndUser(id, userId)
+                .orElseThrow(() -> ApiException.tradeNotFound(id));
+        ValidatedTrade validated = validateAndPrepareTrade(req);
+        TradeRow updatedCandidate = new TradeRow(
+                id, userId, validated.stock.symbol(), validated.side, validated.quantity,
+                validated.price, validated.fee, validated.tax, validated.tradedAt, validated.note);
+
+        // Validate updated symbol timeline for oversell
+        List<TradeRow> targetTimeline = new ArrayList<>();
+        for (TradeRow row : tradeRepo.findByUserAndSymbolAsc(userId, validated.stock.symbol())) {
+            if (row.id() != id) {
+                targetTimeline.add(row);
+            }
+        }
+        targetTimeline.add(updatedCandidate);
+        targetTimeline.sort(Comparator.comparing(TradeRow::tradedAt).thenComparingLong(TradeRow::id));
+        replayTrades(targetTimeline);
+
+        // If symbol changed, ensure removing the old trade does not cause oversell on the old symbol
+        if (!existing.symbol().equals(validated.stock.symbol())) {
+            List<TradeRow> oldTimeline = new ArrayList<>();
+            for (TradeRow row : tradeRepo.findByUserAndSymbolAsc(userId, existing.symbol())) {
+                if (row.id() != id) {
+                    oldTimeline.add(row);
+                }
+            }
+            replayTrades(oldTimeline);
+        }
+
+        TradeRow saved = tradeRepo.update(
+                        id, userId, validated.stock.symbol(), validated.side, validated.quantity,
+                        validated.price, validated.fee, validated.tax, validated.tradedAt, validated.note)
+                .orElseThrow(() -> ApiException.tradeNotFound(id));
+        return toRecord(saved, validated.stock);
+    }
+
+    public void deleteTrade(long id) {
+        deleteTrade(DEMO_USER_ID, id);
+    }
+
+    public void deleteTrade(UUID userId, long id) {
+        TradeRow existing = tradeRepo.findByIdAndUser(id, userId).orElse(null);
+        if (existing != null && "BUY".equalsIgnoreCase(existing.side())) {
+            List<TradeRow> remaining = new ArrayList<>();
+            for (TradeRow row : tradeRepo.findByUserAndSymbolAsc(userId, existing.symbol())) {
+                if (row.id() != id) {
+                    remaining.add(row);
+                }
+            }
+            replayTrades(remaining);
+        }
+        if (!tradeRepo.deleteByIdAndUser(id, userId)) {
+            throw ApiException.tradeNotFound(id);
+        }
+    }
+
+    private ValidatedTrade validateAndPrepareTrade(CreateTradeRequest req) {
         if (req == null) {
             throw ApiException.validation(List.of(new FieldIssue("body", "must not be null")));
         }
@@ -116,25 +265,7 @@ public class PositionService {
         if (note != null && note.length() > 255) {
             note = note.substring(0, 255);
         }
-
-        if ("SELL".equals(side)) {
-            validateSellQuantity(userId, stock.symbol(), req.quantity(), tradedAt);
-        }
-
-        TradeRow saved = tradeRepo.insert(
-                userId, stock.symbol(), side, req.quantity(),
-                req.price(), fee, tax, tradedAt, note);
-        return toRecord(saved, stock);
-    }
-
-    public void deleteTrade(long id) {
-        deleteTrade(DEMO_USER_ID, id);
-    }
-
-    public void deleteTrade(UUID userId, long id) {
-        if (!tradeRepo.deleteByIdAndUser(id, userId)) {
-            throw ApiException.tradeNotFound(id);
-        }
+        return new ValidatedTrade(stock, side, req.quantity(), req.price(), fee, tax, tradedAt, note);
     }
 
     public PortfolioSummary getPortfolio(boolean isAdmin) {
@@ -178,23 +309,33 @@ public class PositionService {
 
             double currentPrice = calc.avgCost;
             double prevClose = calc.avgCost;
+            String quoteSource = "FALLBACK";
+            boolean stale = true;
+            Instant quoteTimestamp = null;
             try {
                 Quote quote = router.resolveQuote(symbol, isAdmin);
                 if (quote != null && quote.price() > 0) {
                     currentPrice = quote.price();
                     prevClose = quote.prevClose() > 0 ? quote.prevClose() : currentPrice;
+                    quoteSource = (quote.source() != null && !quote.source().isBlank()) ? quote.source() : "LIVE";
+                    stale = quote.stale();
+                    quoteTimestamp = quote.timestamp();
                 }
             } catch (Exception e) {
                 log.debug("Quote unavailable for {}, falling back to avgCost: {}", symbol, e.toString());
             }
+
+            double cashDividendToday = tw ? lookupCashDividendToday(symbol) : 0.0;
+            ReferencePriceResult refResult = resolveReferencePrice(prevClose, quoteSource, cashDividendToday);
+            double referencePrice = refResult.referencePrice();
 
             double marketValue = currentPrice * calc.heldQty;
             double estSellFee = tw ? calculateTwFee(marketValue) : 0.0;
             double estSellTax = tw ? calculateTwTax(marketValue, etf) : 0.0;
             double unrealizedPnl = marketValue - calc.costBasis - estSellFee - estSellTax;
             double unrealizedPnlPercent = calc.costBasis > 0.0 ? (unrealizedPnl / calc.costBasis) * 100.0 : 0.0;
-            double todayPnl = (currentPrice - prevClose) * calc.heldQty;
-            double prevMarketValue = prevClose * calc.heldQty;
+            double todayPnl = (currentPrice - referencePrice) * calc.heldQty;
+            double prevMarketValue = referencePrice * calc.heldQty;
             double todayPnlPercent = prevMarketValue > 0.0 ? (todayPnl / prevMarketValue) * 100.0 : 0.0;
 
             if (unrealizedPnl > 0.0) {
@@ -226,7 +367,13 @@ public class PositionService {
                     round2(todayPnlPercent),
                     round2(unrealizedPnl),
                     round2(unrealizedPnlPercent),
-                    round2(calc.realizedPnl)
+                    round2(calc.realizedPnl),
+                    round4(referencePrice),
+                    refResult.exDividendAdjusted(),
+                    round4(refResult.cashDividendToday()),
+                    quoteSource,
+                    stale,
+                    quoteTimestamp
             ));
         }
 
@@ -248,6 +395,37 @@ public class PositionService {
                 round2(losingAmount),
                 positions
         );
+    }
+
+    /**
+     * Resolves today's reference price for P&amp;L calculation, handling Taiwan ex-dividend days.
+     * <ul>
+     *   <li>When {@code quoteSource} is LIVE or REF (TWSE MIS / Fubon), the upstream {@code prevClose}
+     *       already reflects the official ex-dividend reference price (平盤參考價), so we do not double-subtract.</li>
+     *   <li>When {@code quoteSource} is CACHE, CLOSE, DB, or FALLBACK on an ex-dividend day,
+     *       we subtract {@code cashDividendToday} from {@code prevClose} (clamped at 0.01).</li>
+     * </ul>
+     */
+    public ReferencePriceResult resolveReferencePrice(double prevClose, String quoteSource, double cashDividendToday) {
+        if (cashDividendToday <= 0.0 || prevClose <= 0.0) {
+            return new ReferencePriceResult(prevClose, false, 0.0);
+        }
+        String src = quoteSource == null ? "" : quoteSource.trim().toUpperCase(Locale.ROOT);
+        boolean upstreamAlreadyAdjusted = "LIVE".equals(src) || "REF".equals(src);
+        if (upstreamAlreadyAdjusted) {
+            return new ReferencePriceResult(prevClose, true, cashDividendToday);
+        }
+        double adjusted = Math.max(0.01, round4(prevClose - cashDividendToday));
+        return new ReferencePriceResult(adjusted, true, cashDividendToday);
+    }
+
+    private double lookupCashDividendToday(String symbol) {
+        LocalDate today = LocalDate.now(clock.withZone(TAIPEI_ZONE));
+        String cacheKey = symbol + ":" + today;
+        return exDividendDailyCache.computeIfAbsent(cacheKey, k -> {
+            double val = exDividendLookup.findCashDividendOnDate(symbol, today);
+            return val > 0.0 ? val : 0.0;
+        });
     }
 
     public double calculateTwFee(double amount) {
@@ -292,7 +470,9 @@ public class PositionService {
             } else if ("SELL".equalsIgnoreCase(t.side())) {
                 if (t.quantity() > heldQty) {
                     throw ApiException.validation(List.of(
-                            new FieldIssue("quantity", "sell quantity exceeds held position")));
+                            new FieldIssue("quantity",
+                                    "賣出股數 (" + t.quantity() + ") 超過目前持有股數 (" + heldQty
+                                            + ") (sell quantity exceeds held position)")));
                 }
                 double proceeds = t.price() * t.quantity() - t.fee() - t.tax();
                 double soldCost = avgCost * t.quantity();
@@ -361,4 +541,7 @@ public class PositionService {
     }
 
     private record PositionCalc(long heldQty, double costBasis, double avgCost, double realizedPnl) {}
+
+    private record ValidatedTrade(Stock stock, String side, long quantity, double price,
+                                  double fee, double tax, Instant tradedAt, String note) {}
 }
