@@ -23,6 +23,7 @@ import { AdminLoginModal } from "../../components/AdminLoginModal";
 import { PortfolioHealthPanel } from "./PortfolioHealthPanel";
 
 type PortfolioSubTab = "positions" | "trades" | "health";
+type PnlDisplayMode = "net" | "gross";
 
 const TW_FEE_RATE = 0.001425;
 const TW_FEE_DISCOUNT = 0.6;
@@ -287,6 +288,7 @@ export function PortfolioPage() {
   const [insightsError, setInsightsError] = useState<string | null>(null);
 
   const [subTab, setSubTab] = useState<PortfolioSubTab>("positions");
+  const [pnlMode, setPnlMode] = useState<PnlDisplayMode>("net");
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingTradeId, setEditingTradeId] = useState<string | null>(null);
 
@@ -338,22 +340,26 @@ export function PortfolioPage() {
     }
   }, []);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const healthPromise = loadHealth();
-    const insightsPromise = loadInsights();
-    try {
-      const [p, t] = await Promise.all([api.portfolio(), api.trades()]);
-      setPortfolio(p);
-      setTrades(t);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "無法載入庫存與交易資料");
-    } finally {
-      setLoading(false);
-    }
-    await Promise.all([healthPromise, insightsPromise]);
-  }, [loadHealth, loadInsights]);
+  const loadAll = useCallback(
+    async (forceRefresh = false) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [p, t] = await Promise.all([
+          forceRefresh ? api.portfolio(true) : api.portfolio(),
+          api.trades(),
+        ]);
+        setPortfolio(p);
+        setTrades(t);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "無法載入庫存與交易資料");
+      } finally {
+        setLoading(false);
+      }
+      await Promise.all([loadHealth(), loadInsights()]);
+    },
+    [loadHealth, loadInsights],
+  );
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -608,7 +614,44 @@ export function PortfolioPage() {
     [trades],
   );
 
-  const positions = portfolio?.positions ?? [];
+  const displayPortfolio = useMemo(() => {
+    if (!portfolio || pnlMode === "net") return portfolio;
+    let winningCount = 0;
+    let winningAmount = 0;
+    let losingCount = 0;
+    let losingAmount = 0;
+    const grossPositions = portfolio.positions.map((pos) => {
+      const grossPnl = pos.marketValue - pos.costBasis;
+      const grossPct = pos.costBasis > 0 ? (grossPnl / pos.costBasis) * 100 : 0;
+      if (grossPnl > 0) {
+        winningCount++;
+        winningAmount += grossPnl;
+      } else if (grossPnl < 0) {
+        losingCount++;
+        losingAmount += grossPnl;
+      }
+      return {
+        ...pos,
+        unrealizedPnl: Math.round(grossPnl * 100) / 100,
+        unrealizedPnlPercent: Math.round(grossPct * 100) / 100,
+      };
+    });
+    const totalGrossPnl = portfolio.totalMarketValue - portfolio.totalCost;
+    const totalGrossPct =
+      portfolio.totalCost > 0 ? (totalGrossPnl / portfolio.totalCost) * 100 : 0;
+    return {
+      ...portfolio,
+      unrealizedPnl: Math.round(totalGrossPnl * 100) / 100,
+      unrealizedPnlPercent: Math.round(totalGrossPct * 100) / 100,
+      winningCount,
+      winningAmount: Math.round(winningAmount * 100) / 100,
+      losingCount,
+      losingAmount: Math.round(losingAmount * 100) / 100,
+      positions: grossPositions,
+    };
+  }, [portfolio, pnlMode]);
+
+  const positions = displayPortfolio?.positions ?? [];
   const degradedPositions = useMemo(
     () => positions.filter((pos) => isPositionDegraded(pos)),
     [positions],
@@ -666,14 +709,44 @@ export function PortfolioPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="損益計算口徑"
+            className="inline-flex rounded-xl border border-line bg-elevated p-0.5 text-[11px]"
+          >
+            <button
+              type="button"
+              onClick={() => setPnlMode("net")}
+              aria-pressed={pnlMode === "net"}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                pnlMode === "net"
+                  ? "bg-accent text-white shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              淨損益（含費稅）
+            </button>
+            <button
+              type="button"
+              onClick={() => setPnlMode("gross")}
+              aria-pressed={pnlMode === "gross"}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                pnlMode === "gross"
+                  ? "bg-accent text-white shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              帳面損益（同籌碼K線）
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => void loadAll()}
+            onClick={() => void loadAll(true)}
             disabled={loading}
             className="rounded-xl border border-line bg-elevated px-3 py-2 text-xs font-semibold text-ink transition hover:border-accent/50 disabled:opacity-50"
           >
-            {loading ? "更新中..." : "↻ 重新整理"}
+            {loading ? "更新中..." : "↻ 即時更新"}
           </button>
           <button
             type="button"
@@ -750,34 +823,43 @@ export function PortfolioPage() {
         </div>
 
         <div className="card-surface p-4">
-          <div className="text-xs font-medium text-muted">累積未實現損益</div>
+          <div className="text-xs font-medium text-muted">
+            {pnlMode === "gross" ? "累積帳面損益" : "累積未實現損益"}
+          </div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span
-              className={`tabular inline-flex items-center gap-1 text-xl font-extrabold ${dirClass(portfolio?.unrealizedPnl)}`}
+              className={`tabular inline-flex items-center gap-1 text-xl font-extrabold ${dirClass(displayPortfolio?.unrealizedPnl)}`}
             >
-              {portfolio && trendArrow(portfolio.unrealizedPnl) && (
-                <span aria-hidden="true" className="text-sm">
-                  {trendArrow(portfolio.unrealizedPnl)}
-                </span>
-              )}
+              {displayPortfolio &&
+                trendArrow(displayPortfolio.unrealizedPnl) && (
+                  <span aria-hidden="true" className="text-sm">
+                    {trendArrow(displayPortfolio.unrealizedPnl)}
+                  </span>
+                )}
               <span>
-                {portfolio ? fmtCurrency(portfolio.unrealizedPnl, true) : "--"}
+                {displayPortfolio
+                  ? fmtCurrency(displayPortfolio.unrealizedPnl, true)
+                  : "--"}
               </span>
             </span>
             <span
               className={`tabular rounded-lg px-2 py-0.5 text-xs font-bold ${
-                (portfolio?.unrealizedPnlPercent ?? 0) > 0
+                (displayPortfolio?.unrealizedPnlPercent ?? 0) > 0
                   ? "bg-up/15 text-up"
-                  : (portfolio?.unrealizedPnlPercent ?? 0) < 0
+                  : (displayPortfolio?.unrealizedPnlPercent ?? 0) < 0
                     ? "bg-down/15 text-down"
                     : "bg-elevated text-muted"
               }`}
             >
-              {portfolio ? fmtPct(portfolio.unrealizedPnlPercent) : "--"}
+              {displayPortfolio
+                ? fmtPct(displayPortfolio.unrealizedPnlPercent)
+                : "--"}
             </span>
           </div>
           <div className="mt-1 text-[11px] text-muted">
-            含手續費移動平均成本
+            {pnlMode === "gross"
+              ? "市值 − 總成本（不預扣賣出費稅）"
+              : "含手續費移動平均成本（已扣預估賣出費稅）"}
           </div>
         </div>
 
@@ -1140,10 +1222,10 @@ export function PortfolioPage() {
           </span>
         </div>
         <PnlDonut
-          winningAmount={portfolio?.winningAmount ?? 0}
-          losingAmount={portfolio?.losingAmount ?? 0}
-          winningCount={portfolio?.winningCount ?? 0}
-          losingCount={portfolio?.losingCount ?? 0}
+          winningAmount={displayPortfolio?.winningAmount ?? 0}
+          losingAmount={displayPortfolio?.losingAmount ?? 0}
+          winningCount={displayPortfolio?.winningCount ?? 0}
+          losingCount={displayPortfolio?.losingCount ?? 0}
         />
       </section>
 
