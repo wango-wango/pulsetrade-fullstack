@@ -15,9 +15,10 @@ trigger: always_on
 - **Collector**：Python `fubon-neo` Sidecar 採集器（`collector/fubon_bridge.py`）
 - **Infra**：Docker Compose 4 容器（`postgres`、`redis`、`backend`、`frontend`）
 
-## 3. 驗證與建置指令（修改後必跑）
-- **Frontend**：`(cd frontend && npm run format && npm test && npm run build)`
-- **Backend**：`(cd backend && mvn -B -q test)`（本機無 JDK 時使用 `docker run --rm -v pulsetrade-m2:/root/.m2 -v "$PWD/backend":/w -w /w maven:3.9-eclipse-temurin-21 mvn -B -q test`）
+## 3. Terminal 指令與驗證規範（修改後必跑）
+- **單一指令鐵律**：請勿使用 `&&`、`;` 或 `|` 串接多個指令；多步驟一律拆分成獨立單一指令逐次執行，且 `git` / `docker` 指令不夾帶多餘 `echo` 或管線，確保命中終端機白名單。
+- **Frontend**：依序單獨執行 `npm --prefix frontend run format`、`npm --prefix frontend test`、`npm --prefix frontend run build`
+- **Backend**：`mvn -f backend/pom.xml -B -q test`（本機無 JDK 時使用 `docker run --rm -v pulsetrade-m2:/root/.m2 -v "$PWD/backend":/w -w /w maven:3.9-eclipse-temurin-21 mvn -B -q test`）
 - **Collector**：`collector/.venv/bin/python -m compileall -q collector/`
 - **Docker**：`docker compose up --build -d`（**嚴禁執行 `docker compose down -v`**，以免清除 PostgreSQL 個人庫存資料）
 
