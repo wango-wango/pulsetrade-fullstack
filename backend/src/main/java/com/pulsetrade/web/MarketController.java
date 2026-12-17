@@ -30,7 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/markets")
 public class MarketController {
-    private static final Set<String> TW_SYMS = Set.of("^TWII", "^TWOII", "^TWELEC", "^TWFIN");
+    private static final Set<String> TW_SYMS = Set.of(
+            "^TWII", "^TWOII", "TXF-N", "^TWELEC", "^TWFIN", "TXF", "SGX-TWN", "SGX-TWN-N");
     private static final Set<String> US_SYMS = Set.of("SPX", "IXIC", "DJI", "SOX");
     private static final Set<String> INTL_SYMS = Set.of("N225", "HSI", "KS11", "GDAXI");
 
