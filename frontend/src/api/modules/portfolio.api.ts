@@ -27,8 +27,11 @@ export const portfolioApi = {
   deleteTrade: async (id: string): Promise<void> =>
     apiInterceptors<void>("delete", `/api/v1/trades/${encodeURIComponent(id)}`),
 
-  portfolio: async (): Promise<PortfolioSummary> =>
-    apiInterceptors<PortfolioSummary>("get", "/api/v1/portfolio"),
+  portfolio: async (refresh = false): Promise<PortfolioSummary> =>
+    apiInterceptors<PortfolioSummary>(
+      "get",
+      refresh ? "/api/v1/portfolio?refresh=true" : "/api/v1/portfolio",
+    ),
 
   portfolioHealth: async (): Promise<PortfolioHealthResponse> =>
     apiInterceptors<PortfolioHealthResponse>("get", "/api/v1/portfolio/health"),

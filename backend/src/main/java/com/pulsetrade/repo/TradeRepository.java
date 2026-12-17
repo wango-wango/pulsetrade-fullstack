@@ -22,6 +22,16 @@ public class TradeRepository {
         this.jdbc = jdbc;
     }
 
+    public List<String> findDistinctSymbols() {
+        return jdbc.queryForList("SELECT DISTINCT symbol FROM trades ORDER BY symbol", String.class);
+    }
+
+    public List<String> findDistinctSymbolsByUser(UUID userId) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT symbol FROM trades WHERE user_id = ? ORDER BY symbol",
+                String.class, userId);
+    }
+
     public List<TradeRow> findAllByUserDesc(UUID userId) {
         return jdbc.query(
                 "SELECT id, user_id, symbol, side, quantity, price, fee, tax, traded_at, note "
