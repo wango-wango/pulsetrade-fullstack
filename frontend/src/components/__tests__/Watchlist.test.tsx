@@ -5,7 +5,7 @@ import { useStore } from "../../store/useStore";
 import { mkQuote, mkStock } from "../../test/fixtures";
 import { Watchlist } from "../../views/portfolio/Watchlist";
 
-describe("Watchlist search & multi-watchlist", () => {
+describe("Watchlist search, sparkline, degraded cache, and multi-watchlist", () => {
   beforeEach(() => {
     vi.spyOn(api, "quote").mockResolvedValue(mkQuote());
     vi.spyOn(api, "stocks").mockResolvedValue([]);
@@ -30,8 +30,10 @@ describe("Watchlist search & multi-watchlist", () => {
           change: 3.5,
           changePercent: 0.84,
           source: "CLOSE",
+          stale: false,
         }),
       },
+      liveTicks: {},
       flashes: {},
     });
   });
@@ -41,7 +43,7 @@ describe("Watchlist search & multi-watchlist", () => {
     vi.useRealTimers();
   });
 
-  it("lists all symbols initially with market and non-LIVE source badges", () => {
+  it("lists all symbols initially with market, source badges, and mini sparklines", () => {
     render(<Watchlist />);
     expect(screen.getByText("AAPL")).toBeInTheDocument();
     expect(screen.getByText("MSFT")).toBeInTheDocument();
@@ -50,6 +52,55 @@ describe("Watchlist search & multi-watchlist", () => {
     expect(screen.getByText("上市")).toBeInTheDocument();
     expect(screen.getByText("收盤")).toBeInTheDocument();
     expect(screen.getByText("自選股 (1)")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("迷你走勢").length).toBeGreaterThanOrEqual(
+      1,
+    );
+  });
+
+  it("shows degraded cache banner, stale badge, and red-up ▲ / green-down ▼ indicators", () => {
+    useStore.setState({
+      watchlist: ["2330", "MSFT"],
+      quotes: {
+        "2330": mkQuote({
+          symbol: "2330",
+          price: 1060,
+          prevClose: 1050,
+          open: 1055,
+          high: 1065,
+          low: 1050,
+          change: 10,
+          changePercent: 0.95,
+          source: "LIVE",
+          stale: false,
+        }),
+        MSFT: mkQuote({
+          symbol: "MSFT",
+          price: 415.0,
+          prevClose: 420.0,
+          open: 419.0,
+          high: 421.0,
+          low: 414.0,
+          change: -5.0,
+          changePercent: -1.19,
+          source: "CACHE",
+          stale: true,
+        }),
+      },
+    });
+
+    render(<Watchlist />);
+
+    // Degraded cache notice banner rendered
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /目前有 1 檔自選股使用快取／降級報價（延遲資料）/,
+    );
+    expect(screen.getByText("快取(延遲)")).toBeInTheDocument();
+
+    // Red-up ▲ for 2330, green-down ▼ for MSFT
+    expect(screen.getByText("1,060.00")).toHaveClass("text-up");
+    expect(screen.getByText("▲")).toBeInTheDocument();
+    expect(screen.getByText("415.00")).toHaveClass("text-down");
+    expect(screen.getByText("▼")).toBeInTheDocument();
   });
 
   it("filters locally by symbol, case-insensitively", () => {
