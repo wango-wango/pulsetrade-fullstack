@@ -794,4 +794,26 @@ describe("PortfolioPage", () => {
       );
     });
   });
+
+  it("forces live quote refresh on button click and toggles gross vs net PnL display", async () => {
+    const portfolioSpy = vi
+      .spyOn(api, "portfolio")
+      .mockResolvedValue(MOCK_PORTFOLIO);
+    vi.spyOn(api, "trades").mockResolvedValue(MOCK_TRADES);
+    vi.spyOn(api, "portfolioHealth").mockResolvedValue(MOCK_HEALTH);
+    vi.spyOn(api, "portfolioInsights").mockResolvedValue(MOCK_INSIGHTS);
+
+    render(<PortfolioPage />);
+    expect(await screen.findByText("台積電")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "帳面損益（同籌碼K線）" }),
+    );
+    expect(screen.getByText("累積帳面損益")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "↻ 即時更新" }));
+    await waitFor(() => {
+      expect(portfolioSpy).toHaveBeenCalledWith(true);
+    });
+  });
 });
