@@ -13,6 +13,11 @@ description: >-
 
 每當您修改本專案的程式碼、設定檔或測試時，**必須**在結束任務前於終端機執行對應的格式化、編譯、型別檢查、單元測試與建置驗證。只要尚有任何檢查失敗，就**不得**宣告任務完成——必須先排查根因、修復問題並重跑整套驗證，直到所有檢查皆以 `exit code 0` 通過為止。
 
+## 0. Terminal 指令執行規範（白名單相容）
+
+- **禁止串接多個指令**：請勿使用 `&&`、`;` 或 `|` 串接多個指令；需要執行多個步驟時，一律拆分成獨立的單一指令逐次執行，以確保能正確命中終端機白名單。
+- **保持指令結構單純**：執行 `docker`、`git`、`npm`、`mvn` 指令時，避免夾帶多餘的 `echo` 分隔符號或不必要的管線處理。
+
 ## 1. 異動範圍偵測（Scope Detection）
 
 先判斷本次修改涵蓋 Monorepo 的哪些層級（例如透過 `git status --short`）：
@@ -26,40 +31,42 @@ description: >-
 
 ### Frontend（`frontend/` — React 19、TypeScript ~5.6、Vite 6、Vitest 3）
 
-從專案根目錄使用單一 Subshell 指令一次跑完三項檢查，避免終端機工作目錄跑偏：
+從專案根目錄拆成獨立的單一指令依序執行（避免使用 `&&` 串接）：
 
 ```bash
-(cd frontend && npm run format && npm test && npm run build)
+npm --prefix frontend run format
 ```
 
-- `npm run format`：執行 `prettier --write src` 統一排版格式。**請保留 Prettier 產生的所有排版變更，切勿還原。**
-- `npm test`：執行 `vitest run`，所有單元測試與元件測試皆須通過。
-- `npm run build`：執行 `tsc -b && vite build`，確認零 TypeScript 型別錯誤且生產環境打包成功。
+```bash
+npm --prefix frontend test
+```
+
+```bash
+npm --prefix frontend run build
+```
+
+- `npm --prefix frontend run format`：執行 `prettier --write src` 統一排版格式。**請保留 Prettier 產生的所有排版變更，切勿還原。**
+- `npm --prefix frontend test`：執行 `vitest run`，所有單元測試與元件測試皆須通過。
+- `npm --prefix frontend run build`：執行 `tsc -b && vite build`，確認零 TypeScript 型別錯誤且生產環境打包成功。
 
 ### Backend（`backend/` — Java 21、Spring Boot 3.4.5、Maven）
 
-若本機已安裝 JDK 21 與 Maven，請從專案根目錄於 Subshell 內執行：
+若本機已安裝 JDK 21 與 Maven，請從專案根目錄以單一指令執行：
 
 ```bash
-(cd backend && mvn -B -q test)
+mvn -f backend/pom.xml -B -q test
 ```
 
 若本機未安裝 Java / Maven，請改用快取 Volume `pulsetrade-m2` 的 Docker Maven 容器執行：
 
 ```bash
-docker run --rm \
-  -v pulsetrade-m2:/root/.m2 \
-  -v "$PWD/backend":/w -w /w \
-  maven:3.9-eclipse-temurin-21 mvn -B -q test
+docker run --rm -v pulsetrade-m2:/root/.m2 -v "$PWD/backend":/w -w /w maven:3.9-eclipse-temurin-21 mvn -B -q test
 ```
 
-若本次異動包含 `pom.xml`、Flyway migration（`src/main/resources/db/migration/`）或 Spring 設定檔（`application*.yml`），須額外驗證打包（本機可用 `(cd backend && mvn -B -q package -DskipTests)`，或使用下方 Docker 指令）：
+若本次異動包含 `pom.xml`、Flyway migration（`src/main/resources/db/migration/`）或 Spring 設定檔（`application*.yml`），須額外驗證打包（本機可用 `mvn -f backend/pom.xml -B -q package -DskipTests`，或使用下方 Docker 指令）：
 
 ```bash
-docker run --rm \
-  -v pulsetrade-m2:/root/.m2 \
-  -v "$PWD/backend":/w -w /w \
-  maven:3.9-eclipse-temurin-21 mvn -B -q package -DskipTests
+docker run --rm -v pulsetrade-m2:/root/.m2 -v "$PWD/backend":/w -w /w maven:3.9-eclipse-temurin-21 mvn -B -q package -DskipTests
 ```
 
 ### Python Sidecar Collector（`collector/`）
