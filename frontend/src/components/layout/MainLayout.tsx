@@ -31,6 +31,7 @@ export interface StockOutletContext {
 
 const MARKET_TABS: Set<ActiveTab> = new Set([
   "market",
+  "news",
   "reports",
   "warroom",
   "weights",

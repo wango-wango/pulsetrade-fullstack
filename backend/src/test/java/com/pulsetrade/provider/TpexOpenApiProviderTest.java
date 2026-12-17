@@ -77,6 +77,69 @@ class TpexOpenApiProviderTest {
     }
 
     @Test
+    void trimsLeadingWhitespaceInFieldNamesAndValuesAndContinuesOnMissingFields() {
+        String json = """
+                [
+                  {
+                    " Date": " 1151215 ",
+                    " SecuritiesCompanyCode ": " 3491 ",
+                    " CompanyName": " 昇達科 ",
+                    " Close ": " 1,620.00 ",
+                    " Change": "+15.00",
+                    " Open": "1,605.00",
+                    " High": "1,635.00",
+                    " Low": "1,600.00",
+                    " TradingShares": " 210,000 ",
+                    " LatestBidPrice": " 1,615.00 ",
+                    " LatesAskPrice ": " 1,625.00 "
+                  },
+                  {
+                    "Date": "1151215",
+                    "SecuritiesCompanyCode": "",
+                    "CompanyName": "MissingCode",
+                    "Close": "100.00"
+                  },
+                  {
+                    "Date": "1151215",
+                    "SecuritiesCompanyCode": "8069",
+                    "CompanyName": "元太",
+                    "Close": "295.00",
+                    "LatesAskPrice": "295.50"
+                  }
+                ]
+                """;
+
+        var result = provider.parseMainboardQuotes(json);
+        assertThat(result).hasSize(2);
+
+        var first = result.get(0);
+        assertThat(first.stock().symbol()).isEqualTo("3491.TWO");
+        assertThat(first.stock().name()).isEqualTo("昇達科");
+        assertThat(first.stock().market()).isEqualTo("TPEX");
+        assertThat(first.quote().price()).isEqualTo(1620.0);
+        assertThat(first.quote().bid()).isEqualTo(1615.0);
+        assertThat(first.quote().ask()).isEqualTo(1625.0);
+        assertThat(first.quote().volume()).isEqualTo(210_000L);
+
+        Instant expectedTs = LocalDate.of(2026, 12, 15).atTime(13, 30)
+                .atZone(ZoneId.of("Asia/Taipei")).toInstant();
+        assertThat(first.quote().timestamp()).isEqualTo(expectedTs);
+
+        assertThat(result.get(1).stock().symbol()).isEqualTo("8069.TWO");
+        assertThat(result.get(1).quote().ask()).isEqualTo(295.5);
+    }
+
+    @Test
+    void convertsRocDatesAndRejectsInvalidDates() {
+        Instant dec15 = LocalDate.of(2026, 12, 15).atTime(13, 30)
+                .atZone(ZoneId.of("Asia/Taipei")).toInstant();
+        assertThat(TpexOpenApiProvider.parseRocDate("1151215")).contains(dec15);
+        assertThat(TpexOpenApiProvider.parseRocDate(" 115/12/15 ")).contains(dec15);
+        assertThat(TpexOpenApiProvider.parseRocDate("1159999")).isEmpty();
+        assertThat(TpexOpenApiProvider.parseRocDate("")).isEmpty();
+    }
+
+    @Test
     void parsesTpexIndexLatestRow() {
         String json = """
                 [

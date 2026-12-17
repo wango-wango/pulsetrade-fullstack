@@ -120,6 +120,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
     if (
       activeTab === "watchlist" ||
       activeTab === "market" ||
+      activeTab === "news" ||
       activeTab === "warroom" ||
       activeTab === "weights" ||
       activeTab === "flows" ||

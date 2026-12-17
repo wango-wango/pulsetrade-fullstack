@@ -24,6 +24,7 @@ export type ActiveTab =
   | "chips"
   | "watchlist"
   | "market"
+  | "news"
   | "portfolio"
   | "reports"
   | "academy";
@@ -609,4 +610,35 @@ export interface SectorFlowsResponse {
   timestamp: string;
   tradeDate: string;
   sectors: SectorFlowItem[];
+}
+
+export type MarketNewsCategory = "ALL" | "INTL" | "US" | "TW";
+export type ProductFlowDirection = "BULLISH" | "BEARISH" | "NEUTRAL";
+
+export interface MarketNewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  category: "INTL" | "US" | "TW" | string;
+  source: string;
+  link: string;
+  publishedAt: string;
+}
+
+export interface ProductFlowTheme {
+  theme: string;
+  direction: ProductFlowDirection;
+  driver: string;
+  supplyChainImpact: string;
+  relatedSymbols: string[];
+}
+
+export interface MarketNewsBriefingResponse {
+  asOf: string;
+  generatedBy: "GEMINI" | "TEMPLATE" | string;
+  headline: string;
+  keyTakeaways: string[];
+  productFlows: ProductFlowTheme[];
+  news: MarketNewsItem[];
+  sourcesUsed: string[];
 }
