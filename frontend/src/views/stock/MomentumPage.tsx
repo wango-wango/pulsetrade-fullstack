@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { computeRadarScores } from "../../lib/indicators";
-import type { LiveKnowledgeContext } from "../../lib/knowledge";
-import { useQuote, useStore } from "../../store/useStore";
+import { useQuote } from "../../store/useStore";
 import type { Candle, InstitutionalFlow } from "../../types";
 import { Card } from "../../components/Card";
 
@@ -65,21 +64,9 @@ function RadialGauge({
 
 export function MomentumPage({ symbol, candles, flows }: MomentumPageProps) {
   const quote = useQuote(symbol);
-  const stock = useStore((s) => s.stocks.find((x) => x.symbol === symbol));
   const radar = useMemo(
     () => computeRadarScores(candles, flows),
     [candles, flows],
-  );
-
-  const knowledgeCtx: LiveKnowledgeContext = useMemo(
-    () => ({
-      symbol,
-      name: stock?.name,
-      price: quote?.price ?? candles[candles.length - 1]?.close,
-      radar,
-      flows,
-    }),
-    [symbol, stock?.name, quote?.price, candles, radar, flows],
   );
 
   // 20-day Bull/Bear volume energy
@@ -191,8 +178,6 @@ export function MomentumPage({ symbol, candles, flows }: MomentumPageProps) {
           code="10"
           title="多空能量條 (近 20 日紅黑 K 量能比)"
           subtitle="比較收紅日與收黑日累積成交量"
-          conceptId="obv"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-5"
         >
           <div className="space-y-4 pt-2">
@@ -244,8 +229,6 @@ export function MomentumPage({ symbol, candles, flows }: MomentumPageProps) {
           code="11"
           title="健康度綜合評估表"
           subtitle="籌碼、技術結構、動能與風險穩定度四項儀表"
-          conceptId="radar"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-7"
         >
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -279,8 +262,6 @@ export function MomentumPage({ symbol, candles, flows }: MomentumPageProps) {
           code="12"
           title="主力動態信號燈"
           subtitle="四維度即時紅綠黃燈判讀"
-          conceptId="rsi"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-5"
         >
           <div className="space-y-2.5">
@@ -329,8 +310,6 @@ export function MomentumPage({ symbol, candles, flows }: MomentumPageProps) {
           code="13"
           title="籌碼異動摘要 (近 20 日法人累計)"
           subtitle="最新單日與近 20 日累計買賣超張數"
-          conceptId="institutional"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-7"
         >
           {flows.length === 0 ? (
@@ -403,8 +382,6 @@ export function MomentumPage({ symbol, candles, flows }: MomentumPageProps) {
           code="14"
           title="買賣力分布 (近 10 日法人參與度)"
           subtitle="三大法人買進／賣出佔市場總成交量比例"
-          conceptId="institutional"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-5"
         >
           <div className="grid grid-cols-2 gap-3 pt-1">
@@ -439,8 +416,6 @@ export function MomentumPage({ symbol, candles, flows }: MomentumPageProps) {
           code="15"
           title="主力追蹤總評"
           subtitle="白話彙整近 5 日法人、VWAP 成本線與 RSI 動能"
-          conceptId="vwap"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-7"
         >
           <div className="space-y-2.5 text-xs leading-relaxed text-ink">

@@ -399,12 +399,14 @@ const MOCK_INSIGHTS: PortfolioInsightsResponse = {
 
 describe("PortfolioPage", () => {
   beforeEach(() => {
+    localStorage.removeItem("pulsetrade:portfolioPnlMode");
     useStore.setState({
       activeTab: "portfolio",
       selected: "2330.TW",
       authToken: "test-admin-jwt",
       authRole: "ROLE_ADMIN",
       authUsername: "admin",
+      authReady: true,
       recentViews: {
         "2330.TW": { count: 5, lastViewedAt: "2026-12-07T07:50:00Z" },
         "0050.TW": { count: 2, lastViewedAt: "2026-12-07T07:30:00Z" },
@@ -815,5 +817,76 @@ describe("PortfolioPage", () => {
     await waitFor(() => {
       expect(portfolioSpy).toHaveBeenCalledWith(true);
     });
+  });
+
+  it("shows neutral loading skeleton instead of locked screen while authReady is false", () => {
+    useStore.setState({
+      authToken: "stored-jwt",
+      authRole: "ROLE_GUEST",
+      authUsername: null,
+      authReady: false,
+    });
+    const portfolioSpy = vi.spyOn(api, "portfolio");
+
+    render(<PortfolioPage />);
+
+    expect(
+      screen.getByRole("status", { name: "驗證登入狀態中…" }),
+    ).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("私人庫存已鎖定")).not.toBeInTheDocument();
+    expect(portfolioSpy).not.toHaveBeenCalled();
+  });
+
+  it("persists pnlMode selection in localStorage across remounts", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(MOCK_PORTFOLIO);
+    vi.spyOn(api, "trades").mockResolvedValue(MOCK_TRADES);
+    vi.spyOn(api, "portfolioHealth").mockResolvedValue(MOCK_HEALTH);
+    vi.spyOn(api, "portfolioInsights").mockResolvedValue(MOCK_INSIGHTS);
+
+    const { unmount } = render(<PortfolioPage />);
+    expect(await screen.findByText("台積電")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "帳面損益（同籌碼K線）" }),
+    );
+    expect(localStorage.getItem("pulsetrade:portfolioPnlMode")).toBe("gross");
+    expect(screen.getByText("累積帳面損益")).toBeInTheDocument();
+
+    unmount();
+
+    // Remount simulates page reload -> should keep "gross" mode
+    render(<PortfolioPage />);
+    expect(await screen.findByText("累積帳面損益")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "帳面損益（同籌碼K線）" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("renders height-preserving skeleton while initial portfolio data is loading", async () => {
+    let resolvePortfolio!: (v: PortfolioSummary) => void;
+    vi.spyOn(api, "portfolio").mockImplementation(
+      () =>
+        new Promise<PortfolioSummary>((resolve) => {
+          resolvePortfolio = resolve;
+        }),
+    );
+    vi.spyOn(api, "trades").mockResolvedValue(MOCK_TRADES);
+    vi.spyOn(api, "portfolioHealth").mockResolvedValue(MOCK_HEALTH);
+    vi.spyOn(api, "portfolioInsights").mockResolvedValue(MOCK_INSIGHTS);
+
+    render(<PortfolioPage />);
+
+    expect(
+      screen.getByRole("status", { name: "載入最新庫存與損益中…" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    act(() => {
+      resolvePortfolio(MOCK_PORTFOLIO);
+    });
+
+    expect(await screen.findByText("台積電")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: "載入最新庫存與損益中…" }),
+    ).not.toBeInTheDocument();
   });
 });

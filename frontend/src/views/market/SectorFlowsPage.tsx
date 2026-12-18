@@ -9,7 +9,6 @@ import type {
   SectorQuadrant,
 } from "../../types";
 import { Card } from "../../components/Card";
-import { InfoBadge } from "../../components/InfoBadge";
 
 interface QuadrantMeta {
   id: SectorQuadrant;
@@ -193,7 +192,6 @@ export function SectorFlowsPage() {
           <h1 className="text-lg font-extrabold tracking-tight text-ink">
             資金流向輪動
           </h1>
-          <InfoBadge conceptId="institutional" label="資金流向四象限說明" />
           {data?.tradeDate && (
             <span className="rounded-lg bg-elevated px-2 py-0.5 font-mono text-[11px] text-muted">
               交易日 {data.tradeDate} · 更新 {fmtTime(data.timestamp)}
@@ -295,7 +293,6 @@ export function SectorFlowsPage() {
           code="F1"
           title="類股資金四象限輪動圖"
           subtitle="泡泡大小代表淨流向金額絕對值（億元），點擊泡泡檢視該類股指標成分股"
-          conceptId="institutional"
           className="xl:col-span-8"
         >
           {loading && sectors.length === 0 ? (
@@ -543,7 +540,6 @@ export function SectorFlowsPage() {
               ? `${selectedSector.category} · 平均漲跌 ${fmtPct(selectedSector.avgChangePercent)} · 漲 ${selectedSector.upCount} / 跌 ${selectedSector.downCount}`
               : "點擊左側氣泡檢視類股成分"
           }
-          conceptId="institutional"
           className="xl:col-span-4"
         >
           {!selectedSector ? (

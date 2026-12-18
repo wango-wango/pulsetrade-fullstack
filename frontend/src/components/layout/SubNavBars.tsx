@@ -41,7 +41,6 @@ const RETURN_TAB_LABELS: Partial<Record<ActiveTab, string>> = {
   warroom: "大盤",
   weights: "大盤",
   flows: "大盤",
-  academy: "知識庫",
 };
 
 export const MarketSubNav = () => {
