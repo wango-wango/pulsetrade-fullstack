@@ -34,23 +34,26 @@ export function useRealtime() {
     );
 
     // Verify restored session token on startup
-    const storedToken = useStore.getState().authToken;
-    if (storedToken) {
-      api
-        .me()
-        .then((me) => {
-          if (me.role === "ROLE_ADMIN") {
-            useStore
-              .getState()
-              .setAuth(storedToken, me.username ?? "admin", me.role);
-          } else {
-            useStore.getState().clearAuth();
-          }
-        })
-        .catch(() => {
+    const verifyRestoredSession = async () => {
+      const storedToken = useStore.getState().authToken;
+      if (!storedToken) {
+        useStore.getState().setAuthReady(true);
+        return;
+      }
+      try {
+        const me = await api.me();
+        if (me.role === "ROLE_ADMIN") {
+          useStore
+            .getState()
+            .setAuth(storedToken, me.username ?? "admin", me.role);
+        } else {
           useStore.getState().clearAuth();
-        });
-    }
+        }
+      } catch {
+        useStore.getState().clearAuth();
+      }
+    };
+    void verifyRestoredSession();
 
     return () => {
       offOverview();
