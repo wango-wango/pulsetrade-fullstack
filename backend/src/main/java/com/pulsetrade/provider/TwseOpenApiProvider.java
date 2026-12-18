@@ -36,12 +36,13 @@ public class TwseOpenApiProvider {
     private static final Map<String, String> INDEX_NAME_TO_SYMBOL = Map.of(
             "發行量加權股價指數", "^TWII",
             "電子類指數", "^TWELEC",
+            "電子工業類指數", "^TWELEC",
             "金融保險類指數", "^TWFIN"
     );
     private static final Map<String, String> SYMBOL_TO_DISPLAY = Map.of(
             "^TWII", "加權指數",
-            "^TWELEC", "電子類指數",
-            "^TWFIN", "金融保險指數"
+            "^TWELEC", "電子指數",
+            "^TWFIN", "金融保險"
     );
 
     private final HttpClient http;

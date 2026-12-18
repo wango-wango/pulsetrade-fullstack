@@ -89,4 +89,104 @@ describe("MarketOverviewPage", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("加權指數")).toBeInTheDocument();
   });
+
+  it("renders 3-column primary cards, 焦點快報 banner jumping to news, and secondary futures list", async () => {
+    const base = mkMarketsOverview();
+    useStore.setState({
+      activeTab: "markets",
+      marketsOverview: {
+        ...base,
+        tw: [
+          ...base.tw,
+          {
+            symbol: "TXF-N",
+            name: "台指電子盤",
+            region: "tw",
+            price: 38772,
+            change: 235,
+            changePercent: 0.61,
+            open: 38550,
+            high: 38800,
+            low: 38500,
+            prevClose: 38537,
+            volume: 12000,
+            timestamp: "2026-12-17T08:50:00Z",
+            source: "LIVE",
+            stale: false,
+          },
+          {
+            symbol: "^TWELEC",
+            name: "電子指數",
+            region: "tw",
+            price: 2381.2,
+            change: 92.04,
+            changePercent: 4.02,
+            open: 2300,
+            high: 2390,
+            low: 2295,
+            prevClose: 2289.16,
+            volume: 0,
+            timestamp: "2026-12-17T05:30:00Z",
+            source: "CLOSE",
+            stale: false,
+          },
+          {
+            symbol: "TXF",
+            name: "台指期貨",
+            region: "tw",
+            price: 38529,
+            change: 1615,
+            changePercent: 4.38,
+            open: 38089,
+            high: 38575,
+            low: 37651,
+            prevClose: 36914,
+            volume: 101437,
+            timestamp: "2026-12-17T05:45:00Z",
+            source: "CLOSE",
+            stale: false,
+          },
+          {
+            symbol: "SGX-TWN",
+            name: "新加坡富台期指",
+            region: "tw",
+            price: 0,
+            change: 0,
+            changePercent: 0,
+            open: 0,
+            high: 0,
+            low: 0,
+            prevClose: 0,
+            volume: 0,
+            timestamp: "2026-12-17T08:50:00Z",
+            source: "DB",
+            stale: true,
+          },
+        ],
+      },
+    });
+    vi.spyOn(api, "marketNews").mockResolvedValue({
+      asOf: "2026-12-17T08:50:00Z",
+      generatedBy: "TEMPLATE",
+      headline: "AI 基建超級循環 三檔美股受惠",
+      keyTakeaways: [],
+      productFlows: [],
+      news: [],
+      sourcesUsed: [],
+    });
+
+    render(<MarketOverviewPage />);
+
+    expect(screen.getByText("台指電子盤")).toBeInTheDocument();
+    expect(screen.getByText("電子指數")).toBeInTheDocument();
+    expect(screen.getByText("台指期貨")).toBeInTheDocument();
+    expect(screen.getByText("新加坡富台期指")).toBeInTheDocument();
+    expect(screen.getByText("暫無即時源")).toBeInTheDocument();
+    expect(
+      await screen.findByText("AI 基建超級循環 三檔美股受惠"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /焦點快報/ }));
+    expect(useStore.getState().activeTab).toBe("news");
+  });
 });

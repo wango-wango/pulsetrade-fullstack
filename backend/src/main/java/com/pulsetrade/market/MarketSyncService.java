@@ -5,6 +5,7 @@ import com.pulsetrade.model.Models.MarketIndex;
 import com.pulsetrade.model.Models.MarketsOverview;
 import com.pulsetrade.model.Models.Quote;
 import com.pulsetrade.model.Models.Stock;
+import com.pulsetrade.provider.TaifexProvider;
 import com.pulsetrade.provider.TpexOpenApiProvider;
 import com.pulsetrade.provider.TwelveDataProvider;
 import com.pulsetrade.provider.TwseMisProvider;
@@ -64,8 +65,12 @@ public class MarketSyncService {
     private static final List<IndexDef> TW_INDICES = List.of(
             new IndexDef("^TWII", "加權指數", "tw"),
             new IndexDef("^TWOII", "櫃買指數", "tw"),
-            new IndexDef("^TWELEC", "電子類指數", "tw"),
-            new IndexDef("^TWFIN", "金融保險指數", "tw")
+            new IndexDef("TXF-N", "台指電子盤", "tw"),
+            new IndexDef("^TWELEC", "電子指數", "tw"),
+            new IndexDef("^TWFIN", "金融保險", "tw"),
+            new IndexDef("TXF", "台指期貨", "tw"),
+            new IndexDef("SGX-TWN", "新加坡富台期指", "tw"),
+            new IndexDef("SGX-TWN-N", "新加坡富台期指電子盤", "tw")
     );
     private static final List<IndexDef> US_INDICES = List.of(
             new IndexDef("SPX", "S&P 500", "us"),
@@ -84,6 +89,7 @@ public class MarketSyncService {
     private final TpexOpenApiProvider tpexProvider;
     private final TwseMisProvider misProvider;
     private final TwelveDataProvider twelveData;
+    private final TaifexProvider taifexProvider;
     private final StockRepository stockRepo;
     private final StockService stockService;
     private final WatchlistRepository watchlistRepo;
@@ -103,6 +109,7 @@ public class MarketSyncService {
                              TpexOpenApiProvider tpexProvider,
                              TwseMisProvider misProvider,
                              TwelveDataProvider twelveData,
+                             ObjectProvider<TaifexProvider> taifexProvider,
                              StockRepository stockRepo,
                              StockService stockService,
                              WatchlistRepository watchlistRepo,
@@ -113,8 +120,10 @@ public class MarketSyncService {
                              StringRedisTemplate redis,
                              ObjectMapper mapper,
                              SimpMessagingTemplate stomp) {
-        this(twseProvider, tpexProvider, misProvider, twelveData, stockRepo, stockService,
-                watchlistRepo, tradeRepoProvider != null ? tradeRepoProvider.getIfAvailable() : null,
+        this(twseProvider, tpexProvider, misProvider, twelveData,
+                taifexProvider != null ? taifexProvider.getIfAvailable() : null,
+                stockRepo, stockService, watchlistRepo,
+                tradeRepoProvider != null ? tradeRepoProvider.getIfAvailable() : null,
                 publisher, aggregator, clock, redis, mapper, stomp);
     }
 
@@ -131,14 +140,16 @@ public class MarketSyncService {
                              StringRedisTemplate redis,
                              ObjectMapper mapper,
                              SimpMessagingTemplate stomp) {
-        this(twseProvider, tpexProvider, misProvider, twelveData, stockRepo, stockService,
-                watchlistRepo, (TradeRepository) null, publisher, aggregator, clock, redis, mapper, stomp);
+        this(twseProvider, tpexProvider, misProvider, twelveData, (TaifexProvider) null,
+                stockRepo, stockService, watchlistRepo, (TradeRepository) null,
+                publisher, aggregator, clock, redis, mapper, stomp);
     }
 
     private MarketSyncService(TwseOpenApiProvider twseProvider,
                               TpexOpenApiProvider tpexProvider,
                               TwseMisProvider misProvider,
                               TwelveDataProvider twelveData,
+                              TaifexProvider taifexProvider,
                               StockRepository stockRepo,
                               StockService stockService,
                               WatchlistRepository watchlistRepo,
@@ -153,6 +164,7 @@ public class MarketSyncService {
         this.tpexProvider = tpexProvider;
         this.misProvider = misProvider;
         this.twelveData = twelveData;
+        this.taifexProvider = taifexProvider;
         this.stockRepo = stockRepo;
         this.stockService = stockService;
         this.watchlistRepo = watchlistRepo;
@@ -294,6 +306,10 @@ public class MarketSyncService {
             twMap.put(idx.symbol(), idx);
         }
         tpexProvider.fetchIndex().ifPresent(idx -> twMap.put(idx.symbol(), idx));
+        if (taifexProvider != null) {
+            taifexProvider.fetchTxfDay().ifPresent(idx -> twMap.put(idx.symbol(), idx));
+            taifexProvider.fetchTxfAfterHours().ifPresent(idx -> twMap.put(idx.symbol(), idx));
+        }
 
         List<MarketIndex> tw = fillMissing(TW_INDICES, twMap);
 
