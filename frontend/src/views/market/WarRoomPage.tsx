@@ -16,7 +16,6 @@ import type {
   Interval,
 } from "../../types";
 import { Card } from "../../components/Card";
-import { InfoBadge } from "../../components/InfoBadge";
 import {
   MainCandleChart,
   computePOCPrice,
@@ -327,7 +326,6 @@ export function WarRoomPage() {
             <span className="text-sm font-extrabold tracking-tight text-ink">
               大盤即時戰情
             </span>
-            <InfoBadge conceptId="vwap" label="大盤戰情室指標說明" />
           </div>
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-elevated p-1">
             {TARGETS.map((t) => (
@@ -386,7 +384,6 @@ export function WarRoomPage() {
             code="T1"
             title={`${target.symbol} ${target.label} · 戰情主圖`}
             subtitle={`週期 ${interval} · 磁吸十字線與邊界鎖定 · 點擊上方膠囊切換疊加層`}
-            conceptId="vwap"
           >
             {/* Overlay Toggle Pills */}
             <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -470,7 +467,6 @@ export function WarRoomPage() {
             code="T2"
             title="多空量能柱 + 累計淨動能 (Delta)"
             subtitle="依近 60 根 K 線實體方向與成交量估算淨買賣力道"
-            conceptId="obv"
           >
             <DeltaMomentumSubChart candles={candles} colorMode={colorMode} />
           </Card>
@@ -483,7 +479,6 @@ export function WarRoomPage() {
             code="T3"
             title="多空能量總評"
             subtitle="綜合 VWAP、POC 籌碼位階與均線動能"
-            conceptId="radar"
             headerRight={
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${biasCls}`}
@@ -525,7 +520,6 @@ export function WarRoomPage() {
               code="T4"
               title="成交價 & 主力均價線 (VWAP)"
               subtitle="現價與 20 期成交量加權成本線乖離距離"
-              conceptId="vwap"
             >
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-xl bg-elevated p-3">
@@ -561,7 +555,6 @@ export function WarRoomPage() {
               code="T5"
               title="爆量換手線 (POC)"
               subtitle="近 90 期最大成交量密集換手價位"
-              conceptId="supportResistance"
             >
               <div className="flex items-center justify-between rounded-xl bg-elevated p-3">
                 <div>
@@ -595,7 +588,6 @@ export function WarRoomPage() {
                 ? `合計貢獻 ${heavyweights.totalContribution >= 0 ? "+" : ""}${heavyweights.totalContribution.toFixed(2)} 點 · 漲 ${heavyweights.upCount} / 跌 ${heavyweights.downCount} · ${fmtTime(heavyweights.timestamp)}`
                 : "即時追蹤台股前十大權值點數影響"
             }
-            conceptId="radar"
             headerRight={
               <button
                 type="button"

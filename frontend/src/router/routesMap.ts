@@ -16,7 +16,6 @@ export const TAB_TO_PATH: Record<ActiveTab, string> = {
   valuation: "/stock/valuation",
   chips: "/stock/chips",
   workbench: "/workbench",
-  academy: "/academy",
 };
 
 const PATH_TO_TAB: Record<string, ActiveTab> = Object.entries(

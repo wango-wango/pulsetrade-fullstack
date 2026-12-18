@@ -51,13 +51,6 @@ const MAIN_NAV: MainNavItem[] = [
     icon: "★",
     match: (tab) => tab === "watchlist",
   },
-  {
-    id: "academy",
-    label: "看盤知識庫",
-    desc: "指標與籌碼教學",
-    icon: "🎓",
-    match: (tab) => tab === "academy",
-  },
 ];
 
 export interface SidebarProps {
@@ -72,8 +65,6 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const stocks = useStore((s) => s.stocks);
   const colorMode = useStore((s) => s.colorMode);
   const toggleColorMode = useStore((s) => s.toggleColorMode);
-  const learnMode = useStore((s) => s.learnMode);
-  const toggleLearnMode = useStore((s) => s.toggleLearnMode);
 
   const inStockDetail = STOCK_DETAIL_TABS.has(activeTab);
   const selectedStock = useMemo(
@@ -194,25 +185,6 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             }`}
           >
             {colorMode === "tw" ? "紅漲綠跌" : "綠漲紅跌"}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleLearnMode}
-          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium transition ${
-            learnMode
-              ? "border-accent bg-accent/15 text-accent"
-              : "border-line bg-elevated text-ink hover:border-accent/50"
-          }`}
-        >
-          <span>🎓 教學模式</span>
-          <span
-            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-              learnMode ? "bg-accent text-white" : "bg-panel text-muted"
-            }`}
-          >
-            {learnMode ? "ON" : "OFF"}
           </span>
         </button>
       </div>

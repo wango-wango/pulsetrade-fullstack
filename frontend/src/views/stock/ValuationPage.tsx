@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { fmtPrice } from "../../lib/format";
-import type { LiveKnowledgeContext } from "../../lib/knowledge";
 import { useQuote, useStore } from "../../store/useStore";
 import type { Candle, FundamentalsResponse } from "../../types";
 import { Card } from "../../components/Card";
@@ -30,16 +29,6 @@ export function ValuationPage({
   const stock = useStore((s) => s.stocks.find((x) => x.symbol === symbol));
   const scale = stock?.priceScale ?? 2;
   const price = quote?.price ?? candles[candles.length - 1]?.close ?? 0;
-
-  const knowledgeCtx: LiveKnowledgeContext = useMemo(
-    () => ({
-      symbol,
-      name: stock?.name,
-      price,
-      fundamentals,
-    }),
-    [symbol, stock?.name, price, fundamentals],
-  );
 
   const financials = (fundamentals?.financials ?? []).slice(-12);
 
@@ -152,8 +141,6 @@ export function ValuationPage({
         code="34"
         title="財報三率 (毛利率 / 營益率 / 淨利率) 與單季 EPS"
         subtitle="檢驗產品定價能力與本業獲利趨勢"
-        conceptId="margins"
-        knowledgeCtx={knowledgeCtx}
       >
         {financials.length === 0 ? (
           <div className="py-12 text-center text-xs text-muted">
@@ -339,8 +326,6 @@ export function ValuationPage({
         code="35"
         title="多重估值模型 · 目標價區間試算"
         subtitle="以歷史本益比、淨值比與殖利率反推便宜 / 合理 / 昂貴區間（僅供教學試算）"
-        conceptId="valuation"
-        knowledgeCtx={knowledgeCtx}
       >
         {models.length === 0 ? (
           <div className="py-12 text-center text-xs text-muted">

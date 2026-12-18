@@ -25,6 +25,26 @@ import { PortfolioHealthPanel } from "./PortfolioHealthPanel";
 type PortfolioSubTab = "positions" | "trades" | "health";
 type PnlDisplayMode = "net" | "gross";
 
+const PNL_MODE_STORAGE_KEY = "pulsetrade:portfolioPnlMode";
+
+const loadPnlMode = (): PnlDisplayMode => {
+  try {
+    const saved = localStorage.getItem(PNL_MODE_STORAGE_KEY);
+    if (saved === "gross" || saved === "net") return saved;
+  } catch {
+    /* ignore storage errors */
+  }
+  return "net";
+};
+
+const savePnlMode = (mode: PnlDisplayMode) => {
+  try {
+    localStorage.setItem(PNL_MODE_STORAGE_KEY, mode);
+  } catch {
+    /* ignore storage errors */
+  }
+};
+
 const TW_FEE_RATE = 0.001425;
 const TW_FEE_DISCOUNT = 0.6;
 const TW_MIN_FEE = 20;
@@ -262,6 +282,95 @@ function PnlDonut({
   );
 }
 
+const PortfolioSkeleton = ({ message }: { message: string }) => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label={message}
+    className="flex flex-col gap-4"
+  >
+    {/* Header skeleton */}
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <div className="h-6 w-24 animate-pulse rounded-lg bg-elevated" />
+          <div className="h-5 w-28 animate-pulse rounded-full bg-elevated/80" />
+        </div>
+        <div className="h-3.5 w-64 animate-pulse rounded bg-elevated/70" />
+      </div>
+      <div className="flex items-center gap-2">
+        <div className="h-8 w-44 animate-pulse rounded-xl bg-elevated" />
+        <div className="h-8 w-24 animate-pulse rounded-xl bg-elevated" />
+        <div className="h-8 w-24 animate-pulse rounded-xl bg-elevated" />
+      </div>
+    </div>
+
+    {/* 4 KPI cards skeleton */}
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[0, 1, 2, 3].map((idx) => (
+        <div
+          key={idx}
+          className="card-surface flex min-h-[104px] flex-col justify-between p-4"
+        >
+          <div className="h-3.5 w-20 animate-pulse rounded bg-elevated" />
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="h-7 w-28 animate-pulse rounded bg-elevated" />
+            <div className="h-5 w-14 animate-pulse rounded-lg bg-elevated/80" />
+          </div>
+          <div className="h-3 w-36 animate-pulse rounded bg-elevated/70" />
+        </div>
+      ))}
+    </div>
+
+    {/* Donut card skeleton */}
+    <div className="card-surface min-h-[212px] p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="space-y-1.5">
+          <div className="h-4 w-24 animate-pulse rounded bg-elevated" />
+          <div className="h-3 w-48 animate-pulse rounded bg-elevated/70" />
+        </div>
+        <div className="h-6 w-20 animate-pulse rounded-lg bg-elevated" />
+      </div>
+      <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+        <div className="h-36 w-36 shrink-0 animate-pulse rounded-full border-[14px] border-elevated bg-transparent" />
+        <div className="grid w-full flex-1 grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="h-20 animate-pulse rounded-xl bg-elevated/60" />
+          <div className="h-20 animate-pulse rounded-xl bg-elevated/60" />
+        </div>
+      </div>
+    </div>
+
+    {/* Positions table skeleton */}
+    <div className="card-surface min-h-[380px] overflow-hidden">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="h-7 w-28 animate-pulse rounded-xl bg-elevated" />
+        <div className="h-7 w-28 animate-pulse rounded-xl bg-elevated/70" />
+        <div className="h-7 w-32 animate-pulse rounded-xl bg-elevated/70" />
+      </div>
+      <div className="divide-y divide-line/60 px-4">
+        {[0, 1, 2, 3, 4].map((row) => (
+          <div
+            key={row}
+            className="flex h-14 items-center justify-between gap-4"
+          >
+            <div className="space-y-1.5">
+              <div className="h-3.5 w-24 animate-pulse rounded bg-elevated" />
+              <div className="h-3 w-16 animate-pulse rounded bg-elevated/70" />
+            </div>
+            <div className="flex items-center gap-6">
+              <div className="h-3.5 w-16 animate-pulse rounded bg-elevated/80" />
+              <div className="h-3.5 w-16 animate-pulse rounded bg-elevated/80" />
+              <div className="h-3.5 w-20 animate-pulse rounded bg-elevated" />
+              <div className="h-3.5 w-20 animate-pulse rounded bg-elevated" />
+            </div>
+          </div>
+        ))}
+      </div>
+      <span className="sr-only">{message}</span>
+    </div>
+  </div>
+);
+
 export function PortfolioPage() {
   const selectStock = useStore((s) => s.select);
   const setActiveTab = useStore((s) => s.setActiveTab);
@@ -269,7 +378,11 @@ export function PortfolioPage() {
   const authToken = useStore((s) => s.authToken);
   const authRole = useStore((s) => s.authRole);
   const authUsername = useStore((s) => s.authUsername);
-  const isAuthenticated = authRole === "ROLE_ADMIN" && Boolean(authToken);
+  const authReady = useStore((s) => s.authReady);
+  const authChecking =
+    !authReady || (Boolean(authToken) && authRole === "ROLE_GUEST");
+  const isAuthenticated =
+    !authChecking && authRole === "ROLE_ADMIN" && Boolean(authToken);
 
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
@@ -288,9 +401,14 @@ export function PortfolioPage() {
   const [insightsError, setInsightsError] = useState<string | null>(null);
 
   const [subTab, setSubTab] = useState<PortfolioSubTab>("positions");
-  const [pnlMode, setPnlMode] = useState<PnlDisplayMode>("net");
+  const [pnlMode, setPnlMode] = useState<PnlDisplayMode>(loadPnlMode);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingTradeId, setEditingTradeId] = useState<string | null>(null);
+
+  const handleChangePnlMode = (mode: PnlDisplayMode) => {
+    setPnlMode(mode);
+    savePnlMode(mode);
+  };
 
   // Add Trade Form state
   const [symbolQuery, setSymbolQuery] = useState("");
@@ -657,6 +775,10 @@ export function PortfolioPage() {
     [positions],
   );
 
+  if (authChecking) {
+    return <PortfolioSkeleton message="驗證登入狀態中…" />;
+  }
+
   if (!isAuthenticated) {
     return (
       <div className="flex flex-col gap-4">
@@ -690,6 +812,10 @@ export function PortfolioPage() {
     );
   }
 
+  if (loading && !portfolio) {
+    return <PortfolioSkeleton message="載入最新庫存與損益中…" />;
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {/* Header */}
@@ -717,7 +843,7 @@ export function PortfolioPage() {
           >
             <button
               type="button"
-              onClick={() => setPnlMode("net")}
+              onClick={() => handleChangePnlMode("net")}
               aria-pressed={pnlMode === "net"}
               className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                 pnlMode === "net"
@@ -729,7 +855,7 @@ export function PortfolioPage() {
             </button>
             <button
               type="button"
-              onClick={() => setPnlMode("gross")}
+              onClick={() => handleChangePnlMode("gross")}
               aria-pressed={pnlMode === "gross"}
               className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                 pnlMode === "gross"

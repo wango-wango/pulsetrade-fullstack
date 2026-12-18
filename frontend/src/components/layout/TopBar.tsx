@@ -23,8 +23,6 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
   const status = useStore((s) => s.status);
   const theme = useStore((s) => s.theme);
   const toggleTheme = useStore((s) => s.toggleTheme);
-  const learnMode = useStore((s) => s.learnMode);
-  const toggleLearnMode = useStore((s) => s.toggleLearnMode);
   const activeTab = useStore((s) => s.activeTab);
   const setActiveTab = useStore((s) => s.setActiveTab);
   const authRole = useStore((s) => s.authRole);
@@ -124,7 +122,6 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
       activeTab === "warroom" ||
       activeTab === "weights" ||
       activeTab === "flows" ||
-      activeTab === "academy" ||
       activeTab === "portfolio" ||
       activeTab === "reports"
     ) {
@@ -347,18 +344,6 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
             className="hidden rounded-xl border border-line bg-elevated px-2.5 py-1.5 text-[11px] font-medium text-ink transition hover:border-accent/60 sm:inline-block"
           >
             列印 / PDF
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleLearnMode}
-            className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
-              learnMode
-                ? "border-accent bg-accent text-white shadow-sm"
-                : "border-line bg-elevated text-ink hover:border-accent/60"
-            }`}
-          >
-            🎓 教學模式 {learnMode ? "ON" : "OFF"}
           </button>
 
           <button

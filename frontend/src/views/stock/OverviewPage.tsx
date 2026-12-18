@@ -5,8 +5,7 @@ import {
   type RadarDimension,
   type ScenarioFan,
 } from "../../lib/indicators";
-import type { LiveKnowledgeContext } from "../../lib/knowledge";
-import { useQuote, useStore } from "../../store/useStore";
+import { useStore } from "../../store/useStore";
 import type { Candle, InstitutionalFlow } from "../../types";
 import { Card } from "../../components/Card";
 import { MainCandleChart } from "../../components/MainCandleChart";
@@ -168,24 +167,12 @@ export function OverviewPage({
   flows,
   loading,
 }: OverviewPageProps) {
-  const quote = useQuote(symbol);
   const stock = useStore((s) => s.stocks.find((x) => x.symbol === symbol));
   const scale = stock?.priceScale ?? 2;
 
   const radar = useMemo(
     () => computeRadarScores(candles, flows),
     [candles, flows],
-  );
-
-  const knowledgeCtx: LiveKnowledgeContext = useMemo(
-    () => ({
-      symbol,
-      name: stock?.name,
-      price: quote?.price ?? candles[candles.length - 1]?.close,
-      radar,
-      flows,
-    }),
-    [symbol, stock?.name, quote?.price, candles, radar, flows],
   );
 
   const recentFlows15 = flows.slice(-15);
@@ -212,8 +199,6 @@ export function OverviewPage({
           code="01"
           title="主 K 線圖 · 均線 / 布林 / 支撐壓力"
           subtitle={`${symbol} ${stock?.name ?? ""} · 近 ${candles.length} 個交易日`}
-          conceptId="ma"
-          knowledgeCtx={knowledgeCtx}
           className="xl:col-span-8"
         >
           {loading && candles.length === 0 ? (
@@ -236,8 +221,6 @@ export function OverviewPage({
           code="02"
           title="AI 決策核心"
           subtitle="整合技術趨勢、價量籌碼與三大法人判讀"
-          conceptId="radar"
-          knowledgeCtx={knowledgeCtx}
           headerRight={
             <span
               className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${stanceCls}`}
@@ -318,8 +301,6 @@ export function OverviewPage({
           code="03"
           title="多維度判讀雷達"
           subtitle="6 大面向即時量化評分"
-          conceptId="radar"
-          knowledgeCtx={knowledgeCtx}
           headerRight={
             <span className="rounded-lg bg-accent/15 px-2 py-0.5 font-mono text-xs font-bold text-accent">
               評等 {radar.grade} · {radar.overallScore}/100
@@ -343,8 +324,6 @@ export function OverviewPage({
           code="04"
           title="籌碼熱區圖"
           subtitle="近 90 日價格區間成交量分布 (Volume Profile)"
-          conceptId="supportResistance"
-          knowledgeCtx={knowledgeCtx}
         >
           {radar.heatZones.length === 0 ? (
             <div className="py-12 text-center text-xs text-muted">
@@ -390,8 +369,6 @@ export function OverviewPage({
           code="05"
           title="短線風險評估"
           subtitle="異常賣壓、換手、波動與乖離四維度監控"
-          conceptId="bias"
-          knowledgeCtx={knowledgeCtx}
           headerRight={
             <span className="rounded-lg bg-elevated px-2 py-0.5 text-[11px] font-semibold text-ink">
               {radar.aiDecision.riskLevel}
@@ -455,8 +432,6 @@ export function OverviewPage({
           code="06"
           title="累積型機率路徑圖 (10日波動模擬)"
           subtitle="依歷史 30 日報酬率與波動率常態分佈模擬，僅供風險教學參考"
-          conceptId="atr"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-5"
         >
           <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
@@ -492,8 +467,6 @@ export function OverviewPage({
           code="07"
           title="法人行為計量 (外資 / 投信買賣超)"
           subtitle="單位：張（1 張 = 1,000 股）"
-          conceptId="institutional"
-          knowledgeCtx={knowledgeCtx}
           className="lg:col-span-7"
         >
           {recentFlows15.length === 0 ? (

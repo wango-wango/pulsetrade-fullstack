@@ -1,18 +1,9 @@
 import type { ReactNode } from "react";
-import {
-  KNOWLEDGE_BASE,
-  type KnowledgeId,
-  type LiveKnowledgeContext,
-} from "../../lib/knowledge";
-import { useStore } from "../../store/useStore";
-import { InfoBadge } from "../InfoBadge";
 
 export interface CardProps {
   code?: string;
   title?: string;
   subtitle?: string;
-  conceptId?: KnowledgeId;
-  knowledgeCtx?: LiveKnowledgeContext;
   headerRight?: ReactNode;
   className?: string;
   children: ReactNode;
@@ -22,17 +13,11 @@ export const Card = ({
   code,
   title,
   subtitle,
-  conceptId,
-  knowledgeCtx,
   headerRight,
   className = "",
   children,
 }: CardProps) => {
-  const learnMode = useStore((s) => s.learnMode);
-  const entry = conceptId ? KNOWLEDGE_BASE[conceptId] : undefined;
-  const hasHeader = Boolean(
-    code || title || subtitle || headerRight || conceptId,
-  );
+  const hasHeader = Boolean(code || title || subtitle || headerRight);
 
   return (
     <section className={`card-surface flex flex-col p-4 ${className}`}>
@@ -53,19 +38,11 @@ export const Card = ({
               <p className="mt-0.5 text-[11px] text-muted">{subtitle}</p>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {headerRight}
-            {conceptId && (
-              <InfoBadge conceptId={conceptId} context={knowledgeCtx} />
-            )}
-          </div>
-        </div>
-      )}
-
-      {learnMode && entry && (
-        <div className="mb-3 rounded-xl border border-accent/25 bg-accent/10 px-3 py-1.5 text-[11px] leading-relaxed text-ink">
-          <span className="mr-1.5 font-semibold text-accent">💡 教學提示</span>
-          {entry.shortHint}
+          {headerRight && (
+            <div className="flex shrink-0 items-center gap-2">
+              {headerRight}
+            </div>
+          )}
         </div>
       )}
 
