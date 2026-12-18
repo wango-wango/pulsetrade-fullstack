@@ -136,6 +136,11 @@ public class TwseMisProvider {
             }
             recordSuccess();
             return parseResponse(res.body(), byCode);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            recordFailure();
+            log.warn("TWSE MIS request interrupted: {}", e.toString());
+            return new MisBatchResult(Map.of(), Map.of());
         } catch (Exception e) {
             recordFailure();
             log.warn("TWSE MIS request failed: {}", e.toString());
@@ -243,15 +248,23 @@ public class TwseMisProvider {
     }
 
     static String toExCh(Stock stock) {
+        if (stock == null || stock.symbol() == null || stock.symbol().isBlank()) {
+            return null;
+        }
         String sym = stock.symbol();
         if ("^TWII".equals(sym)) return "tse_t00.tw";
         if ("^TWOII".equals(sym)) return "otc_o00.tw";
+        String market = stock.market();
         String code = FinMindClient.stripTaiwanSuffix(sym);
-        if ("TWSE".equalsIgnoreCase(stock.market()) || sym.endsWith(".TW")) {
+        if ("TWSE".equalsIgnoreCase(market)) {
             return "tse_" + code + ".tw";
         }
-        if ("TPEX".equalsIgnoreCase(stock.market()) || sym.endsWith(".TWO")) {
+        if ("TPEX".equalsIgnoreCase(market)) {
             return "otc_" + code + ".tw";
+        }
+        if (market == null || market.isBlank()) {
+            if (sym.endsWith(".TW")) return "tse_" + code + ".tw";
+            if (sym.endsWith(".TWO")) return "otc_" + code + ".tw";
         }
         return null;
     }

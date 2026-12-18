@@ -5,121 +5,230 @@ import {
   fmtChange,
   fmtPct,
   fmtPrice,
+  fmtTime,
   marketBadge,
   sourceBadge,
 } from "../../lib/format";
 import { quoteBuffer } from "../../lib/quoteBuffer";
 import { useFlash, useQuote, useStore } from "../../store/useStore";
-import type { Stock } from "../../types";
+import type { LiveTick, Quote, Stock } from "../../types";
 
-const Row = memo(function Row({
-  stock,
-  inList,
-  onToggle,
-  onSelect,
+const trendArrow = (change: number | undefined): string => {
+  if (change === undefined || Number.isNaN(change) || change === 0) return "";
+  return change > 0 ? "▲" : "▼";
+};
+
+const MiniSparkline = ({
+  quote,
+  ticks,
 }: {
-  stock: Stock;
-  inList: boolean;
-  onToggle: (symbol: string, add: boolean) => void;
-  onSelect: (symbol: string) => void;
-}) {
-  const q = useQuote(stock.symbol);
-  const flash = useFlash(stock.symbol);
-  const selected = useStore((s) => s.selected === stock.symbol);
-  const pct = q?.changePercent;
-  const mkt = marketBadge(stock.market);
-  const src =
-    q?.source && q.source !== "LIVE" ? sourceBadge(q.source, q.stale) : null;
+  quote: Quote | undefined;
+  ticks: LiveTick[] | undefined;
+}) => {
+  const series = useMemo(() => {
+    if (ticks && ticks.length >= 2) {
+      return ticks.slice(-24).map((t) => t.price);
+    }
+    if (!quote || quote.price <= 0) return [];
+    const base = quote.prevClose > 0 ? quote.prevClose : quote.price;
+    const open = quote.open > 0 ? quote.open : base;
+    const mid =
+      quote.change >= 0
+        ? Math.max(quote.high || quote.price, quote.price)
+        : Math.min(quote.low || quote.price, quote.price);
+    return [base, open, mid, quote.price];
+  }, [quote, ticks]);
+
+  if (series.length < 2) {
+    return (
+      <div
+        aria-label="迷你走勢"
+        className="flex h-7 w-14 items-center justify-center text-[10px] text-muted"
+      >
+        --
+      </div>
+    );
+  }
+
+  const width = 56;
+  const height = 26;
+  const padY = 3;
+  const min = Math.min(...series);
+  const max = Math.max(...series);
+  const span = max - min || 1;
+  const points = series
+    .map((v, i) => {
+      const x = (i / (series.length - 1)) * width;
+      const y = height - padY - ((v - min) / span) * (height - padY * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
+  const refVal =
+    quote?.prevClose && quote.prevClose > 0 ? quote.prevClose : series[0];
+  const refY = Math.max(
+    padY,
+    Math.min(
+      height - padY,
+      height - padY - ((refVal - min) / span) * (height - padY * 2),
+    ),
+  );
+  const strokeColor =
+    (quote?.change ?? 0) > 0
+      ? "rgb(var(--color-up))"
+      : (quote?.change ?? 0) < 0
+        ? "rgb(var(--color-down))"
+        : "rgb(var(--text-muted))";
 
   return (
-    <li
-      onClick={() => onSelect(stock.symbol)}
-      className={`group flex cursor-pointer items-center justify-between border-b border-line/70 px-3 py-2.5 transition hover:bg-elevated/60 ${
-        selected ? "bg-accent/15" : ""
-      }`}
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label="迷你走勢"
+      className="shrink-0 overflow-visible"
     >
-      <div className="min-w-0 pr-2">
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm font-semibold">{stock.symbol}</span>
-          {mkt && (
-            <span
-              className={`rounded px-1 py-0.5 text-[10px] leading-none ${mkt.cls}`}
-            >
-              {mkt.label}
-            </span>
-          )}
-          {src && (
-            <span
-              className={`rounded px-1 py-0.5 text-[10px] leading-none ${src.cls}`}
-            >
-              {src.label}
-            </span>
-          )}
-        </div>
-        <div className="truncate text-xs text-muted">{stock.name}</div>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <div className="text-right">
-          {/* key restarts the flash animation on every price change */}
-          <div
-            key={flash?.n ?? 0}
-            className={`tabular rounded px-1 font-mono text-sm ${
-              flash ? (flash.dir === "up" ? "flash-up" : "flash-down") : ""
-            }`}
-          >
-            {fmtPrice(q?.price, stock.priceScale)}
-          </div>
-          <div className="flex items-center justify-end gap-1">
-            {q && (
+      <line
+        x1="0"
+        y1={refY.toFixed(1)}
+        x2={width}
+        y2={refY.toFixed(1)}
+        stroke="rgb(var(--border-line))"
+        strokeWidth="1"
+        strokeDasharray="2 2"
+      />
+      <polyline
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={points}
+      />
+    </svg>
+  );
+};
+
+const Row = memo(
+  ({
+    stock,
+    inList,
+    onToggle,
+    onSelect,
+  }: {
+    stock: Stock;
+    inList: boolean;
+    onToggle: (symbol: string, add: boolean) => void;
+    onSelect: (symbol: string) => void;
+  }) => {
+    const q = useQuote(stock.symbol);
+    const flash = useFlash(stock.symbol);
+    const ticks = useStore((s) => s.liveTicks[stock.symbol]);
+    const selected = useStore((s) => s.selected === stock.symbol);
+    const pct = q?.changePercent;
+    const mkt = marketBadge(stock.market);
+    const src = q?.source ? sourceBadge(q.source, q.stale) : null;
+    const arrow = trendArrow(q?.change);
+
+    return (
+      <li
+        onClick={() => onSelect(stock.symbol)}
+        className={`group flex cursor-pointer items-center justify-between gap-2 border-b border-line/70 px-3 py-2.5 transition hover:bg-elevated/60 ${
+          selected ? "bg-accent/15" : ""
+        }`}
+      >
+        <div className="min-w-0 flex-1 pr-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-semibold">{stock.symbol}</span>
+            {mkt && (
               <span
-                className={`tabular font-mono text-[11px] ${dirClass(q.change)}`}
+                className={`rounded px-1 py-0.5 text-[10px] leading-none ${mkt.cls}`}
               >
-                {fmtChange(q.change, stock.priceScale)}
+                {mkt.label}
               </span>
             )}
-            <span
-              className={`tabular inline-block min-w-[60px] rounded px-1.5 py-0.5 text-center text-xs font-medium ${
-                !pct
-                  ? "bg-white/5 text-muted"
-                  : pct > 0
-                    ? "bg-up/20 text-up"
-                    : "bg-down/20 text-down"
+            {src && (
+              <span
+                title={
+                  q?.timestamp ? `資料時間 ${fmtTime(q.timestamp)}` : undefined
+                }
+                className={`rounded px-1 py-0.5 text-[10px] leading-none ${src.cls}`}
+              >
+                {src.label}
+              </span>
+            )}
+          </div>
+          <div className="truncate text-xs text-muted">{stock.name}</div>
+        </div>
+
+        <MiniSparkline quote={q} ticks={ticks} />
+
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="text-right">
+            {/* key restarts the flash animation on every price change */}
+            <div
+              key={flash?.n ?? 0}
+              className={`tabular rounded px-1 font-mono text-sm font-semibold ${dirClass(q?.change)} ${
+                flash ? (flash.dir === "up" ? "flash-up" : "flash-down") : ""
               }`}
             >
-              {fmtPct(pct)}
-            </span>
+              {fmtPrice(q?.price, stock.priceScale)}
+            </div>
+            <div className="flex items-center justify-end gap-1">
+              {q && (
+                <span
+                  className={`tabular inline-flex items-center gap-0.5 font-mono text-[11px] ${dirClass(q.change)}`}
+                >
+                  {arrow && <span aria-hidden="true">{arrow}</span>}
+                  <span>{fmtChange(q.change, stock.priceScale)}</span>
+                </span>
+              )}
+              <span
+                className={`tabular inline-block min-w-[60px] rounded px-1.5 py-0.5 text-center text-xs font-medium ${
+                  !pct
+                    ? "bg-white/5 text-muted"
+                    : pct > 0
+                      ? "bg-up/20 text-up"
+                      : "bg-down/20 text-down"
+                }`}
+              >
+                {fmtPct(pct)}
+              </span>
+            </div>
           </div>
+          <button
+            type="button"
+            title={inList ? "從自選股移除" : "加入自選股"}
+            aria-label={
+              inList
+                ? `從自選股移除 ${stock.symbol}`
+                : `加入自選股 ${stock.symbol}`
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle(stock.symbol, !inList);
+            }}
+            className={`h-6 w-6 rounded text-base leading-none hover:bg-white/10 ${
+              inList ? "text-down" : "text-up"
+            }`}
+          >
+            {inList ? "−" : "+"}
+          </button>
         </div>
-        <button
-          type="button"
-          title={inList ? "從自選股移除" : "加入自選股"}
-          aria-label={
-            inList
-              ? `從自選股移除 ${stock.symbol}`
-              : `加入自選股 ${stock.symbol}`
-          }
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggle(stock.symbol, !inList);
-          }}
-          className={`h-6 w-6 rounded text-base leading-none hover:bg-white/10 ${
-            inList ? "text-down" : "text-up"
-          }`}
-        >
-          {inList ? "−" : "+"}
-        </button>
-      </div>
-    </li>
-  );
-});
+      </li>
+    );
+  },
+);
 
 export interface WatchlistProps {
   /** Optional callback when user clicks a stock row (e.g. switch to 個股 tab on mobile). */
   onSelectStock?: (symbol: string) => void;
 }
 
-export function Watchlist({ onSelectStock }: WatchlistProps = {}) {
+export const Watchlist = ({ onSelectStock }: WatchlistProps = {}) => {
   const stocks = useStore((s) => s.stocks);
+  const quotes = useStore((s) => s.quotes);
   const mergeStocks = useStore((s) => s.mergeStocks);
   const watchlists = useStore((s) => s.watchlists);
   const activeWatchlistId = useStore((s) => s.activeWatchlistId);
@@ -156,19 +265,19 @@ export function Watchlist({ onSelectStock }: WatchlistProps = {}) {
     let cancelled = false;
     setSearching(true);
     const timer = setTimeout(() => {
-      api
-        .stocks({ q, limit: 50 })
-        .then((res) => {
+      const runSearch = async () => {
+        try {
+          const res = await api.stocks({ q, limit: 50 });
           if (cancelled) return;
           setRemoteResults(res);
           mergeStocks(res);
-        })
-        .catch(() => {
+        } catch {
           if (!cancelled) setRemoteResults(null);
-        })
-        .finally(() => {
+        } finally {
           if (!cancelled) setSearching(false);
-        });
+        }
+      };
+      void runSearch();
     }, 250);
     return () => {
       cancelled = true;
@@ -181,13 +290,22 @@ export function Watchlist({ onSelectStock }: WatchlistProps = {}) {
   useEffect(() => {
     const currentQuotes = useStore.getState().quotes;
     const missing = watchlist.filter((sym) => !currentQuotes[sym]);
-    missing.slice(0, 20).forEach((sym) => {
-      api
-        .quote(sym)
-        .then((q) => quoteBuffer.push(q, { resetSeq: true }))
-        .catch(() => undefined);
-    });
-  }, [watchlistKey]);
+    const fetchMissing = async () => {
+      await Promise.all(
+        missing.slice(0, 20).map(async (sym) => {
+          try {
+            const q = await api.quote(sym);
+            quoteBuffer.push(q, { resetSeq: true });
+          } catch {
+            /* ignore individual quote fetch failure */
+          }
+        }),
+      );
+    };
+    if (missing.length > 0) {
+      void fetchMissing();
+    }
+  }, [watchlistKey, watchlist]);
 
   const t = term.trim().toLowerCase();
   const { mine, others } = useMemo(() => {
@@ -211,13 +329,30 @@ export function Watchlist({ onSelectStock }: WatchlistProps = {}) {
     return { mine: mineList, others: othersList };
   }, [stocks, remoteResults, watchlist, t]);
 
+  const degradedCount = useMemo(
+    () =>
+      watchlist.reduce((acc, sym) => {
+        const q = quotes[sym];
+        if (q && (q.stale || q.source === "CACHE" || q.source === "DB")) {
+          return acc + 1;
+        }
+        return acc;
+      }, 0),
+    [watchlist, quotes],
+  );
+
   const handleSelect = (symbol: string) => {
     select(symbol);
     if (!useStore.getState().quotes[symbol]) {
-      api
-        .quote(symbol)
-        .then((q) => quoteBuffer.push(q, { resetSeq: true }))
-        .catch(() => undefined);
+      const loadOne = async () => {
+        try {
+          const q = await api.quote(symbol);
+          quoteBuffer.push(q, { resetSeq: true });
+        } catch {
+          /* ignore */
+        }
+      };
+      void loadOne();
     }
     onSelectStock?.(symbol);
   };
@@ -236,11 +371,12 @@ export function Watchlist({ onSelectStock }: WatchlistProps = {}) {
         if (!cur.includes(symbol)) {
           setWatchlist([...cur, symbol]);
         }
-        // Populate quote on-demand immediately
-        api
-          .quote(symbol)
-          .then((q) => quoteBuffer.push(q, { resetSeq: true }))
-          .catch(() => undefined);
+        try {
+          const q = await api.quote(symbol);
+          quoteBuffer.push(q, { resetSeq: true });
+        } catch {
+          /* non-fatal on-demand quote */
+        }
       } else {
         if (activeId) {
           await api.removeWatchlistItemById(activeId, symbol);
@@ -418,6 +554,17 @@ export function Watchlist({ onSelectStock }: WatchlistProps = {}) {
         {error && <div className="mt-2 text-xs text-down">{error}</div>}
       </div>
 
+      {/* Degraded / Stale Cache Banner */}
+      {degradedCount > 0 && (
+        <div
+          role="status"
+          className="border-b border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-200"
+        >
+          ⚠ 目前有 {degradedCount}{" "}
+          檔自選股使用快取／降級報價（延遲資料），主來源恢復後將自動更新
+        </div>
+      )}
+
       {/* Stock list */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex items-center justify-between px-3 py-1.5 text-xs text-muted">
@@ -490,4 +637,4 @@ export function Watchlist({ onSelectStock }: WatchlistProps = {}) {
       </div>
     </aside>
   );
-}
+};

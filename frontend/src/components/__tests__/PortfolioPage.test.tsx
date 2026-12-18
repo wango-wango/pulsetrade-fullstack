@@ -686,4 +686,134 @@ describe("PortfolioPage", () => {
     expect(portfolioSpy).not.toHaveBeenCalled();
     expect(tradesSpy).not.toHaveBeenCalled();
   });
+
+  it("displays red-up ▲ / green-down ▼, stale degraded cache banner, and ex-dividend reference badge", async () => {
+    const degradedPortfolio: PortfolioSummary = {
+      ...MOCK_PORTFOLIO,
+      positions: [
+        {
+          ...MOCK_PORTFOLIO.positions[0],
+          quoteSource: "CACHE",
+          stale: true,
+          exDividendAdjusted: true,
+          referencePrice: 1045.5,
+          cashDividendToday: 4.5,
+          quoteTimestamp: "2026-12-07T02:15:00Z",
+        },
+        {
+          ...MOCK_PORTFOLIO.positions[1],
+          quoteSource: "LIVE",
+          stale: false,
+        },
+      ],
+    };
+
+    vi.spyOn(api, "portfolio").mockResolvedValue(degradedPortfolio);
+    vi.spyOn(api, "trades").mockResolvedValue(MOCK_TRADES);
+    vi.spyOn(api, "portfolioHealth").mockResolvedValue(MOCK_HEALTH);
+    vi.spyOn(api, "portfolioInsights").mockResolvedValue(MOCK_INSIGHTS);
+
+    render(<PortfolioPage />);
+
+    expect(await screen.findByText("台積電")).toBeInTheDocument();
+    expect(screen.getByText("快取(延遲)")).toBeInTheDocument();
+    expect(screen.getByText("除息參考價")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /目前有 1 檔持股使用延遲／快取報價（2330\.TW）/,
+    );
+    // Red-up ▲ and green-down ▼ indicators present
+    expect(screen.getAllByText("▲").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("▼").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("blocks oversell on the frontend with a clear warning without calling createTrade", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(MOCK_PORTFOLIO);
+    vi.spyOn(api, "trades").mockResolvedValue(MOCK_TRADES);
+    vi.spyOn(api, "portfolioHealth").mockResolvedValue(MOCK_HEALTH);
+    vi.spyOn(api, "portfolioInsights").mockResolvedValue(MOCK_INSIGHTS);
+    const createSpy = vi.spyOn(api, "createTrade");
+
+    render(<PortfolioPage />);
+    expect(await screen.findByText("台積電")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "+ 新增交易" }));
+    fireEvent.change(screen.getByLabelText("股票代號 / 名稱"), {
+      target: { value: "2330.TW" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "賣出 SELL" }));
+    fireEvent.change(screen.getByLabelText("股數"), {
+      target: { value: "5000" },
+    });
+    fireEvent.change(screen.getByLabelText("成交價"), {
+      target: { value: "1080" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "確認新增交易" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /超過目前持有股數.*無法超賣/,
+    );
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it("edits an existing trade record and calls updateTrade", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(MOCK_PORTFOLIO);
+    vi.spyOn(api, "trades").mockResolvedValue(MOCK_TRADES);
+    vi.spyOn(api, "portfolioHealth").mockResolvedValue(MOCK_HEALTH);
+    vi.spyOn(api, "portfolioInsights").mockResolvedValue(MOCK_INSIGHTS);
+    const updateSpy = vi
+      .spyOn(api, "updateTrade")
+      .mockResolvedValue({ ...MOCK_TRADES[0], quantity: 1200, price: 960 });
+
+    render(<PortfolioPage />);
+    expect(await screen.findByText("台積電")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /歷史交易明細/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "編輯 2330.TW 交易紀錄" }),
+    );
+
+    expect(screen.getByText("編輯買賣交易紀錄")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("股數"), {
+      target: { value: "1200" },
+    });
+    fireEvent.change(screen.getByLabelText("成交價"), {
+      target: { value: "960" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "儲存變更" }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        "t-1",
+        expect.objectContaining({
+          symbol: "2330.TW",
+          side: "BUY",
+          quantity: 1200,
+          price: 960,
+        }),
+      );
+    });
+  });
+
+  it("forces live quote refresh on button click and toggles gross vs net PnL display", async () => {
+    const portfolioSpy = vi
+      .spyOn(api, "portfolio")
+      .mockResolvedValue(MOCK_PORTFOLIO);
+    vi.spyOn(api, "trades").mockResolvedValue(MOCK_TRADES);
+    vi.spyOn(api, "portfolioHealth").mockResolvedValue(MOCK_HEALTH);
+    vi.spyOn(api, "portfolioInsights").mockResolvedValue(MOCK_INSIGHTS);
+
+    render(<PortfolioPage />);
+    expect(await screen.findByText("台積電")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "帳面損益（同籌碼K線）" }),
+    );
+    expect(screen.getByText("累積帳面損益")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "↻ 即時更新" }));
+    await waitFor(() => {
+      expect(portfolioSpy).toHaveBeenCalledWith(true);
+    });
+  });
 });
