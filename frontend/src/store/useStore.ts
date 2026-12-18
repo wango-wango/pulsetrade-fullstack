@@ -188,6 +188,7 @@ interface State {
   authToken: string | null;
   authRole: UserRole;
   authUsername: string | null;
+  authReady: boolean;
   feedStatus: FeedStatus | null;
   analytics: Record<string, StockAnalyticsCache>;
   recentViews: Record<string, RecentViewEntry>;
@@ -213,6 +214,7 @@ interface State {
   toggleLearnMode: () => void;
   setAuth: (token: string, username: string, role: UserRole) => void;
   clearAuth: () => void;
+  setAuthReady: (ready: boolean) => void;
   setFeedStatus: (feedStatus: FeedStatus | null) => void;
   patchAnalytics: (symbol: string, patch: Partial<StockAnalyticsCache>) => void;
 }
@@ -251,6 +253,7 @@ export const useStore = create<State>((set) => ({
   authToken: initialAuthToken,
   authRole: "ROLE_GUEST",
   authUsername: null,
+  authReady: !initialAuthToken,
   feedStatus: null,
   analytics: {},
   recentViews: initialRecentViews,
@@ -464,12 +467,23 @@ export const useStore = create<State>((set) => ({
 
   setAuth: (token, username, role) => {
     saveAuthToken(token);
-    set({ authToken: token, authUsername: username, authRole: role });
+    set({
+      authToken: token,
+      authUsername: username,
+      authRole: role,
+      authReady: true,
+    });
   },
   clearAuth: () => {
     saveAuthToken(null);
-    set({ authToken: null, authUsername: null, authRole: "ROLE_GUEST" });
+    set({
+      authToken: null,
+      authUsername: null,
+      authRole: "ROLE_GUEST",
+      authReady: true,
+    });
   },
+  setAuthReady: (authReady) => set({ authReady }),
   setFeedStatus: (feedStatus) => set({ feedStatus }),
 
   patchAnalytics: (symbol, patch) =>
