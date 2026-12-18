@@ -40,7 +40,6 @@ export interface StockAnalyticsCache {
 
 const COLOR_MODE_KEY = "pulsetrade:colorMode";
 const THEME_KEY = "pulsetrade:theme";
-const LEARN_MODE_KEY = "pulsetrade:learnMode";
 const AUTH_TOKEN_KEY = "pulsetrade:token";
 const RECENT_VIEWS_KEY = "pulsetrade:recentViews";
 
@@ -123,14 +122,6 @@ function loadTheme(): ThemeMode {
   return "dark";
 }
 
-function loadLearnMode(): boolean {
-  try {
-    return localStorage.getItem(LEARN_MODE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 function syncColorModeDom(mode: ColorMode) {
   try {
     if (typeof document !== "undefined") {
@@ -156,7 +147,6 @@ function syncThemeDom(theme: ThemeMode) {
 
 const initialColorMode = loadColorMode();
 const initialTheme = loadTheme();
-const initialLearnMode = loadLearnMode();
 const initialAuthToken = loadAuthToken();
 const initialRecentViews = loadRecentViews();
 
@@ -184,7 +174,6 @@ interface State {
   returnTab: ActiveTab;
   colorMode: ColorMode;
   theme: ThemeMode;
-  learnMode: boolean;
   authToken: string | null;
   authRole: UserRole;
   authUsername: string | null;
@@ -210,8 +199,6 @@ interface State {
   toggleColorMode: () => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
-  setLearnMode: (on: boolean) => void;
-  toggleLearnMode: () => void;
   setAuth: (token: string, username: string, role: UserRole) => void;
   clearAuth: () => void;
   setAuthReady: (ready: boolean) => void;
@@ -249,7 +236,6 @@ export const useStore = create<State>((set) => ({
   returnTab: "market",
   colorMode: initialColorMode,
   theme: initialTheme,
-  learnMode: initialLearnMode,
   authToken: initialAuthToken,
   authRole: "ROLE_GUEST",
   authUsername: null,
@@ -444,25 +430,6 @@ export const useStore = create<State>((set) => ({
       const next: ThemeMode = s.theme === "dark" ? "light" : "dark";
       syncThemeDom(next);
       return { theme: next };
-    }),
-
-  setLearnMode: (learnMode) => {
-    try {
-      localStorage.setItem(LEARN_MODE_KEY, learnMode ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-    set({ learnMode });
-  },
-  toggleLearnMode: () =>
-    set((s) => {
-      const next = !s.learnMode;
-      try {
-        localStorage.setItem(LEARN_MODE_KEY, next ? "1" : "0");
-      } catch {
-        /* ignore */
-      }
-      return { learnMode: next };
     }),
 
   setAuth: (token, username, role) => {

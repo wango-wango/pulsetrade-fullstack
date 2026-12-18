@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
-import type { LiveKnowledgeContext } from "../../lib/knowledge";
-import { useQuote, useStore } from "../../store/useStore";
+import { useQuote } from "../../store/useStore";
 import type { Candle, FundamentalsResponse } from "../../types";
 import { Card } from "../../components/Card";
 
@@ -18,18 +17,7 @@ export function FundamentalsPage({
   loading,
 }: FundamentalsPageProps) {
   const quote = useQuote(symbol);
-  const stock = useStore((s) => s.stocks.find((x) => x.symbol === symbol));
   const [riverMode, setRiverMode] = useState<"pe" | "pb">("pe");
-
-  const knowledgeCtx: LiveKnowledgeContext = useMemo(
-    () => ({
-      symbol,
-      name: stock?.name,
-      price: quote?.price ?? candles[candles.length - 1]?.close,
-      fundamentals,
-    }),
-    [symbol, stock?.name, quote?.price, candles, fundamentals],
-  );
 
   const revenues = (fundamentals?.revenues ?? []).slice(-18);
   const latestRev = revenues[revenues.length - 1];
@@ -101,8 +89,6 @@ export function FundamentalsPage({
             ? `最新 ${latestRev.yearMonth}：${(latestRev.revenue / 1e8).toFixed(2)} 億元`
             : "近 18 個月營收趨勢"
         }
-        conceptId="revenue"
-        knowledgeCtx={knowledgeCtx}
       >
         {revenues.length === 0 ? (
           <div className="py-12 text-center text-xs text-muted">
@@ -228,8 +214,6 @@ export function FundamentalsPage({
             : "股價淨值比河流圖 (PB River)"
         }
         subtitle="比較當前估值與歷史分位帶"
-        conceptId="peRiver"
-        knowledgeCtx={knowledgeCtx}
         headerRight={
           <div className="flex items-center gap-1 rounded-xl bg-elevated p-0.5">
             {(
@@ -370,8 +354,6 @@ export function FundamentalsPage({
         code="26"
         title="歷年股利與現金殖利率"
         subtitle={`近 ${dividends.length} 年平均現金股利 ${avgCashDiv.toFixed(2)} 元 · 推估殖利率 ${impliedYield.toFixed(2)}%`}
-        conceptId="dividends"
-        knowledgeCtx={knowledgeCtx}
       >
         {dividends.length === 0 ? (
           <div className="py-12 text-center text-xs text-muted">
@@ -449,8 +431,6 @@ export function FundamentalsPage({
             ? `最新 ${latestFH.date} 外資持股 ${latestFH.foreignRatio.toFixed(2)}%`
             : "追蹤國際機構長線鎖碼動向"
         }
-        conceptId="foreignHolding"
-        knowledgeCtx={knowledgeCtx}
       >
         {foreignHoldings.length < 2 ? (
           <div className="py-12 text-center text-xs text-muted">

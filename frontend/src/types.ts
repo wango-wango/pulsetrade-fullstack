@@ -26,8 +26,7 @@ export type ActiveTab =
   | "market"
   | "news"
   | "portfolio"
-  | "reports"
-  | "academy";
+  | "reports";
 
 export interface LiveTick {
   time: number; // epoch ms

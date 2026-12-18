@@ -6,12 +6,10 @@ import {
   calcBias,
   calcDMI,
   calcOBV,
-  computeRadarScores,
   detectPatterns,
 } from "../../lib/indicators";
-import type { KnowledgeId, LiveKnowledgeContext } from "../../lib/knowledge";
 import { subscribeTopic } from "../../lib/realtime";
-import { useLiveTicks, useQuote, useStore } from "../../store/useStore";
+import { useLiveTicks, useStore } from "../../store/useStore";
 import type {
   Candle,
   CandleUpdate,
@@ -19,7 +17,6 @@ import type {
   LiveTick,
 } from "../../types";
 import { Card } from "../../components/Card";
-import { InfoBadge } from "../../components/InfoBadge";
 import { MainCandleChart } from "../../components/MainCandleChart";
 
 export interface WorkbenchPageProps {
@@ -82,13 +79,6 @@ function aggregateTicksToCandles(
   }
   return [...buckets.values()].sort((a, b) => a.time - b.time);
 }
-
-const SUB_CONCEPT: Record<SubIndicator, KnowledgeId> = {
-  ATR: "atr",
-  OBV: "obv",
-  DMI: "dmi",
-  BIAS: "bias",
-};
 
 function SubIndicatorChart({
   candles,
@@ -235,8 +225,7 @@ function SubIndicatorChart({
   );
 }
 
-export function WorkbenchPage({ symbol, candles, flows }: WorkbenchPageProps) {
-  const quote = useQuote(symbol);
+export function WorkbenchPage({ symbol, candles }: WorkbenchPageProps) {
   const liveTicks = useLiveTicks(symbol);
   const stock = useStore((s) => s.stocks.find((x) => x.symbol === symbol));
   const scale = stock?.priceScale ?? 2;
@@ -338,22 +327,6 @@ export function WorkbenchPage({ symbol, candles, flows }: WorkbenchPageProps) {
     [displayCandles],
   );
 
-  const radar = useMemo(
-    () => computeRadarScores(candles, flows),
-    [candles, flows],
-  );
-
-  const knowledgeCtx: LiveKnowledgeContext = useMemo(
-    () => ({
-      symbol,
-      name: stock?.name,
-      price: quote?.price ?? candles[candles.length - 1]?.close,
-      radar,
-      flows,
-    }),
-    [symbol, stock?.name, quote?.price, candles, radar, flows],
-  );
-
   return (
     <div className="space-y-4">
       {/* Controls bar */}
@@ -437,8 +410,6 @@ export function WorkbenchPage({ symbol, candles, flows }: WorkbenchPageProps) {
         code="20"
         title="專業 K 線工作台"
         subtitle={`${symbol} ${stock?.name ?? ""} · ${TIMEFRAME_LABEL[timeframe]} · 顯示 ${displayCandles.length} 根${loadingIntraday ? "（載入盤中資料…）" : ""}`}
-        conceptId="bollinger"
-        knowledgeCtx={knowledgeCtx}
         headerRight={
           (timeframe === "1m" || timeframe === "5m") && (
             <span className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300">
@@ -467,8 +438,6 @@ export function WorkbenchPage({ symbol, candles, flows }: WorkbenchPageProps) {
         code="21"
         title={`技術副圖 · ${subIndicator}`}
         subtitle="切換 ATR / OBV / DMI / 乖離率，並可點選 ? 查看教學"
-        conceptId={SUB_CONCEPT[subIndicator]}
-        knowledgeCtx={knowledgeCtx}
         headerRight={
           <div className="flex items-center gap-1 rounded-xl bg-elevated p-1">
             {(["ATR", "OBV", "DMI", "BIAS"] as const).map((ind) => (
@@ -496,8 +465,6 @@ export function WorkbenchPage({ symbol, candles, flows }: WorkbenchPageProps) {
         code="22"
         title="近期 K 線型態偵測紀錄"
         subtitle="規則型辨識多頭吞噬、空頭吞噬、十字星、錘子線與長紅突破"
-        conceptId="patterns"
-        knowledgeCtx={knowledgeCtx}
       >
         {patterns.length === 0 ? (
           <div className="py-6 text-center text-xs text-muted">
@@ -524,11 +491,6 @@ export function WorkbenchPage({ symbol, candles, flows }: WorkbenchPageProps) {
                       >
                         {p.name}
                       </span>
-                      <InfoBadge
-                        conceptId="patterns"
-                        context={knowledgeCtx}
-                        label={`了解 ${p.name}`}
-                      />
                     </div>
                     <div className="tabular font-mono text-[11px] text-muted">
                       {p.date} · 收盤 {p.price.toFixed(scale)}
