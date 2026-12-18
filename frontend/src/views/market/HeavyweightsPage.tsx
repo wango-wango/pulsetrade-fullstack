@@ -14,7 +14,6 @@ import type {
   HeavyweightsResponse,
 } from "../../types";
 import { Card } from "../../components/Card";
-import { InfoBadge } from "../../components/InfoBadge";
 
 type SubTab = "treemap" | "ranking" | "table";
 
@@ -200,7 +199,6 @@ export function HeavyweightsPage() {
           <h1 className="text-lg font-extrabold tracking-tight text-ink">
             權值股即時監控
           </h1>
-          <InfoBadge conceptId="radar" label="權值股貢獻說明" />
           {data?.timestamp && (
             <span className="rounded-lg bg-elevated px-2 py-0.5 font-mono text-[11px] text-muted">
               更新 {fmtTime(data.timestamp)}
@@ -317,7 +315,6 @@ export function HeavyweightsPage() {
           code="W1"
           title="板塊矩形樹狀圖 (Squarified Treemap)"
           subtitle="面積依點數貢獻絕對值比例分配，色階依漲跌幅（-5% ~ +5%）；點擊任意色塊前往即時看盤"
-          conceptId="radar"
           headerRight={
             <div className="flex items-center gap-1.5 text-[10px] text-muted">
               <span>-5%</span>
@@ -444,7 +441,6 @@ export function HeavyweightsPage() {
             code="W2"
             title="Top 10 拉抬權值（正貢獻）"
             subtitle="對加權指數點數正貢獻前十名"
-            conceptId="radar"
           >
             {topPullers.length === 0 ? (
               <div className="py-10 text-center text-xs text-muted">
@@ -503,7 +499,6 @@ export function HeavyweightsPage() {
             code="W3"
             title="Top 10 壓盤權值（負貢獻）"
             subtitle="對加權指數點數負貢獻前十名"
-            conceptId="radar"
           >
             {topDraggers.length === 0 ? (
               <div className="py-10 text-center text-xs text-muted">
@@ -566,7 +561,6 @@ export function HeavyweightsPage() {
           code="W4"
           title="權重成分股完整清單"
           subtitle="依大盤權重與即時點數貢獻排序，點擊任一列進入即時看盤"
-          conceptId="radar"
         >
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs">

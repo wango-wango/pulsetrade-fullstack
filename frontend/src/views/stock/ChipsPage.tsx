@@ -1,6 +1,4 @@
 import { useMemo, useState } from "react";
-import type { LiveKnowledgeContext } from "../../lib/knowledge";
-import { useQuote, useStore } from "../../store/useStore";
 import type { Candle, InstitutionalFlow } from "../../types";
 import { Card } from "../../components/Card";
 
@@ -30,22 +28,10 @@ function computeStreak(
   return { dir, days };
 }
 
-export function ChipsPage({ symbol, candles, flows, loading }: ChipsPageProps) {
-  const quote = useQuote(symbol);
-  const stock = useStore((s) => s.stocks.find((x) => x.symbol === symbol));
+export function ChipsPage({ symbol, flows, loading }: ChipsPageProps) {
   const [windowDays, setWindowDays] = useState<WindowDays>(60);
 
   const sliced = useMemo(() => flows.slice(-windowDays), [flows, windowDays]);
-
-  const knowledgeCtx: LiveKnowledgeContext = useMemo(
-    () => ({
-      symbol,
-      name: stock?.name,
-      price: quote?.price ?? candles[candles.length - 1]?.close,
-      flows,
-    }),
-    [symbol, stock?.name, quote?.price, candles, flows],
-  );
 
   const streaks = useMemo(
     () => ({
@@ -164,8 +150,6 @@ export function ChipsPage({ symbol, candles, flows, loading }: ChipsPageProps) {
         code="30"
         title={`三大法人近 ${windowDays} 日累計買賣超曲線 (張)`}
         subtitle="觀察外資與投信中長線建倉或撤退方向"
-        conceptId="institutional"
-        knowledgeCtx={knowledgeCtx}
       >
         {cumulative.length < 2 ? (
           <div className="py-12 text-center text-xs text-muted">
@@ -262,8 +246,6 @@ export function ChipsPage({ symbol, candles, flows, loading }: ChipsPageProps) {
         code="31"
         title="三大法人每日買賣超明細 (張)"
         subtitle={`顯示近 ${sliced.length} 個交易日`}
-        conceptId="institutional"
-        knowledgeCtx={knowledgeCtx}
       >
         {sliced.length === 0 ? (
           <div className="py-10 text-center text-xs text-muted">
